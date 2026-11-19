@@ -11,6 +11,12 @@ export interface EmployeePayrollSummary {
   shabbatHours: number;
   nightHours: number;
   lunchDeductedHours: number;
+  vacationDays: number;
+  vacationHours: number;
+  sickDays: number;
+  sickHours: number;
+  trainingDays: number;
+  trainingHours: number;
   totalGrossHours: number;
   totalNetHours: number;
   expensesIls: number;
@@ -25,6 +31,9 @@ export const DEFAULT_PAYROLL_CODES: PayrollCodesConfig = {
   codeShabbat150: '160',
   codeNight: '170',
   codeExpenses: '200',
+  codeVacation: '300',
+  codeSick: '310',
+  codeTraining: '320',
 };
 
 function escapeCsvCell(val: string | number | null | undefined): string {
@@ -51,6 +60,12 @@ export function aggregateMonthlyPayroll(
       shabbatHours: number;
       nightHours: number;
       lunchDeductedHours: number;
+      vacationDays: number;
+      vacationHours: number;
+      sickDays: number;
+      sickHours: number;
+      trainingDays: number;
+      trainingHours: number;
       totalGrossHours: number;
       totalNetHours: number;
     }
@@ -67,6 +82,12 @@ export function aggregateMonthlyPayroll(
       shabbatHours: 0,
       nightHours: 0,
       lunchDeductedHours: 0,
+      vacationDays: 0,
+      vacationHours: 0,
+      sickDays: 0,
+      sickHours: 0,
+      trainingDays: 0,
+      trainingHours: 0,
       totalGrossHours: 0,
       totalNetHours: 0,
     });
@@ -85,10 +106,40 @@ export function aggregateMonthlyPayroll(
         shabbatHours: 0,
         nightHours: 0,
         lunchDeductedHours: 0,
+        vacationDays: 0,
+        vacationHours: 0,
+        sickDays: 0,
+        sickHours: 0,
+        trainingDays: 0,
+        trainingHours: 0,
         totalGrossHours: 0,
         totalNetHours: 0,
       };
       map.set(r.empId, entry);
+    }
+
+    if (r.entryType === 'vacation') {
+      entry.vacationDays += 1;
+      entry.vacationHours += r.netHours || 0;
+      entry.totalGrossHours += r.grossHours || 0;
+      entry.totalNetHours += r.netHours || 0;
+      continue;
+    }
+
+    if (r.entryType === 'sick') {
+      entry.sickDays += 1;
+      entry.sickHours += r.netHours || 0;
+      entry.totalGrossHours += r.grossHours || 0;
+      entry.totalNetHours += r.netHours || 0;
+      continue;
+    }
+
+    if (r.entryType === 'training') {
+      entry.trainingDays += 1;
+      entry.trainingHours += r.netHours || 0;
+      entry.totalGrossHours += r.grossHours || 0;
+      entry.totalNetHours += r.netHours || 0;
+      continue;
     }
 
     if (r.netHours > 0 || r.grossHours > 0) {
@@ -114,8 +165,15 @@ export function aggregateMonthlyPayroll(
   const summaries: EmployeePayrollSummary[] = [];
   for (const entry of map.values()) {
     const expensesIls = Number((expensesByEmpId.get(entry.empId) || 0).toFixed(2));
-    // Include employee if they have worked hours or expenses
-    if (entry.totalNetHours > 0 || entry.totalGrossHours > 0 || expensesIls > 0) {
+    // Include employee if they have worked hours, leave/training days, or expenses
+    if (
+      entry.totalNetHours > 0 ||
+      entry.totalGrossHours > 0 ||
+      expensesIls > 0 ||
+      entry.vacationDays > 0 ||
+      entry.sickDays > 0 ||
+      entry.trainingDays > 0
+    ) {
       summaries.push({
         empId: entry.empId,
         name: entry.name,
@@ -126,6 +184,12 @@ export function aggregateMonthlyPayroll(
         shabbatHours: Number(entry.shabbatHours.toFixed(2)),
         nightHours: Number(entry.nightHours.toFixed(2)),
         lunchDeductedHours: Number(entry.lunchDeductedHours.toFixed(2)),
+        vacationDays: entry.vacationDays,
+        vacationHours: Number(entry.vacationHours.toFixed(2)),
+        sickDays: entry.sickDays,
+        sickHours: Number(entry.sickHours.toFixed(2)),
+        trainingDays: entry.trainingDays,
+        trainingHours: Number(entry.trainingHours.toFixed(2)),
         totalGrossHours: Number(entry.totalGrossHours.toFixed(2)),
         totalNetHours: Number(entry.totalNetHours.toFixed(2)),
         expensesIls,
@@ -199,6 +263,9 @@ export function generatePayrollExportFile(params: {
           `שעות נוספות 150% (${codes.codeOvertime150})`,
           `שעות שבת 150% (${codes.codeShabbat150})`,
           `שעות לילה (${codes.codeNight})`,
+          `שעות חופשה (${codes.codeVacation || '300'})`,
+          `שעות מחלה (${codes.codeSick || '310'})`,
+          `שעות השתלמות (${codes.codeTraining || '320'})`,
           `החזר הוצאות/נסיעות (${codes.codeExpenses})`,
           'סה"כ שעות נטו',
         ]
@@ -219,6 +286,9 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
           ]
@@ -243,6 +313,9 @@ export function generatePayrollExportFile(params: {
           [codes.codeOvertime150, 'שעות נוספות 150%', s.overtime150Hours],
           [codes.codeShabbat150, 'שעות שבת 150%', s.shabbatHours],
           [codes.codeNight, 'שעות לילה', s.nightHours],
+          [codes.codeVacation || '300', `חופשה (${s.vacationDays} ימים)`, s.vacationHours],
+          [codes.codeSick || '310', `מחלה (${s.sickDays} ימים)`, s.sickHours],
+          [codes.codeTraining || '320', `השתלמות (${s.trainingDays} ימים)`, s.trainingHours],
           [codes.codeExpenses, 'החזר הוצאות', s.expensesIls],
         ];
         for (const [code, label, val] of items) {
@@ -286,6 +359,9 @@ export function generatePayrollExportFile(params: {
           `סמל ${codes.codeOvertime150} (נוספות 150%)`,
           `סמל ${codes.codeShabbat150} (שבת 150%)`,
           `סמל ${codes.codeNight} (לילה)`,
+          `סמל ${codes.codeVacation || '300'} (חופשה)`,
+          `סמל ${codes.codeSick || '310'} (מחלה)`,
+          `סמל ${codes.codeTraining || '320'} (השתלמות)`,
           `סמל ${codes.codeExpenses} (הוצאות ש"ח)`,
           'סה"כ שעות לתשלום',
         ]
@@ -306,6 +382,9 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
           ]
@@ -344,6 +423,9 @@ export function generatePayrollExportFile(params: {
           'שעות נוספות 150%',
           'שעות שבת/חג 150%',
           'שעות לילה',
+          'שעות חופשה',
+          'שעות מחלה',
+          'שעות השתלמות',
           'ניכוי הפסקה',
           'החזר הוצאות (ש"ח)',
           'סה"כ שעות נטו',
@@ -365,6 +447,9 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.lunchDeductedHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
@@ -404,6 +489,9 @@ export function generatePayrollExportFile(params: {
           'שעות נוספות 150%',
           'שעות שבת 150%',
           'שעות לילה',
+          'חופשה (שעות)',
+          'מחלה (שעות)',
+          'השתלמות (שעות)',
           'הוצאות ונסיעות',
           'סה"כ שעות נטו',
         ]
@@ -424,6 +512,9 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
           ]
@@ -462,6 +553,9 @@ export function generatePayrollExportFile(params: {
           `שעות נוספות 150% (${codes.codeOvertime150})`,
           `שעות מנוחה/שבת (${codes.codeShabbat150})`,
           `שעות לילה (${codes.codeNight})`,
+          `שעות חופשה (${codes.codeVacation || '300'})`,
+          `שעות מחלה (${codes.codeSick || '310'})`,
+          `שעות השתלמות (${codes.codeTraining || '320'})`,
           `החזר הוצאות (${codes.codeExpenses})`,
           'סה"כ שעות נטו',
         ]
@@ -482,6 +576,9 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
           ]
@@ -512,6 +609,12 @@ export function generatePayrollExportFile(params: {
           'OT_150_HRS',
           'SHABBAT_150_HRS',
           'NIGHT_HRS',
+          'VACATION_DAYS',
+          'VACATION_HRS',
+          'SICK_DAYS',
+          'SICK_HRS',
+          'TRAINING_DAYS',
+          'TRAINING_HRS',
           'BREAK_DEDUCT_HRS',
           'EXPENSES_ILS',
           'TOTAL_NET_HRS',
@@ -534,6 +637,12 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationDays,
+            s.vacationHours.toFixed(2),
+            s.sickDays,
+            s.sickHours.toFixed(2),
+            s.trainingDays,
+            s.trainingHours.toFixed(2),
             s.lunchDeductedHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
@@ -572,6 +681,9 @@ export function generatePayrollExportFile(params: {
           'שעות נוספות (125%)',
           'שעות נוספות (150%)',
           'שעות שבת (150%)',
+          'שעות חופשה',
+          'שעות מחלה',
+          'שעות השתלמות',
           'החזר הוצאות מוכרות (ש"ח)',
           'סה"כ שעות נטו',
         ]
@@ -591,6 +703,9 @@ export function generatePayrollExportFile(params: {
             s.overtime125Hours.toFixed(2),
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2),
           ]
@@ -630,6 +745,12 @@ export function generatePayrollExportFile(params: {
           'שעות נוספות 150%',
           'שעות שבת 150%',
           'שעות לילה',
+          'חופשה (ימים)',
+          'חופשה (שעות)',
+          'מחלה (ימים)',
+          'מחלה (שעות)',
+          'השתלמות (ימים)',
+          'השתלמות (שעות)',
           'החזר הוצאות (ש"ח)',
         ]
           .map(escapeCsvCell)
@@ -650,6 +771,12 @@ export function generatePayrollExportFile(params: {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationDays,
+            s.vacationHours.toFixed(2),
+            s.sickDays,
+            s.sickHours.toFixed(2),
+            s.trainingDays,
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
           ]
             .map(escapeCsvCell)

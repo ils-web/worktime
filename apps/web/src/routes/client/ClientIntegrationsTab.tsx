@@ -28,6 +28,12 @@ interface EmployeePayrollPreview {
   totalOvertime150Hours: number;
   totalShabbat150Hours: number;
   totalNightHours: number;
+  vacationDays: number;
+  vacationHours: number;
+  sickDays: number;
+  sickHours: number;
+  trainingDays: number;
+  trainingHours: number;
   totalBreakDeductedHours: number;
   totalNetHours: number;
   totalExpenses: number;
@@ -253,6 +259,9 @@ export function ClientIntegrationsTab() {
     codeNight: '170',
     codeWorkDays: '100',
     codeExpenses: '200',
+    codeVacation: '300',
+    codeSick: '310',
+    codeTraining: '320',
     accountantEmail: '',
     accountantPhone: '',
     rivhitApiToken: '',
@@ -266,6 +275,7 @@ export function ClientIntegrationsTab() {
     totalOvertime150Hours: 0,
     totalShabbat150Hours: 0,
     totalNightHours: 0,
+    totalLeaveHours: 0,
     totalNetHours: 0,
     totalExpenses: 0,
   });
@@ -280,17 +290,70 @@ export function ClientIntegrationsTab() {
     setLoading(true);
     try {
       const res = await api.get(`/api/client/integrations/preview?month=${selectedMonth}`);
-      if (res?.ok) {
-        if (res.activeSystem) {
-          setActiveSystem(res.activeSystem);
+      if (res?.success || res?.ok) {
+        if (res.activePayrollSystem || res.activeSystem) {
+          setActiveSystem(res.activePayrollSystem || res.activeSystem);
         }
-        if (res.config) {
-          setConfig(res.config);
+        const cfg = res.payrollConfig || res.config;
+        if (cfg) {
+          setConfig((prev) => ({ ...prev, ...cfg }));
         }
-        setEmployees(res.employees || []);
-        if (res.totals) {
-          setTotals(res.totals);
-        }
+        const rawList = Array.isArray(res.summaries)
+          ? res.summaries.map((s: any) => ({
+              employeeId: s.empId,
+              employeeNumber: s.empId,
+              employeeName: s.name,
+              nationalId: s.empId,
+              workDays: s.workDays || 0,
+              totalStandard100Hours: s.regular100Hours || 0,
+              totalOvertime125Hours: s.overtime125Hours || 0,
+              totalOvertime150Hours: s.overtime150Hours || 0,
+              totalShabbat150Hours: s.shabbatHours || 0,
+              totalNightHours: s.nightHours || 0,
+              vacationDays: s.vacationDays || 0,
+              vacationHours: s.vacationHours || 0,
+              sickDays: s.sickDays || 0,
+              sickHours: s.sickHours || 0,
+              trainingDays: s.trainingDays || 0,
+              trainingHours: s.trainingHours || 0,
+              totalBreakDeductedHours: s.lunchDeductedHours || 0,
+              totalNetHours: s.totalNetHours || 0,
+              totalExpenses: s.expensesIls || 0,
+            }))
+          : res.employees || [];
+        setEmployees(rawList);
+
+        const computedTotals = rawList.reduce(
+          (acc: any, e: EmployeePayrollPreview) => ({
+            employeesCount: acc.employeesCount + 1,
+            totalWorkDays: acc.totalWorkDays + (e.workDays || 0),
+            totalStandard100Hours: acc.totalStandard100Hours + (e.totalStandard100Hours || 0),
+            totalOvertime125Hours: acc.totalOvertime125Hours + (e.totalOvertime125Hours || 0),
+            totalOvertime150Hours: acc.totalOvertime150Hours + (e.totalOvertime150Hours || 0),
+            totalShabbat150Hours: acc.totalShabbat150Hours + (e.totalShabbat150Hours || 0),
+            totalNightHours: acc.totalNightHours + (e.totalNightHours || 0),
+            totalLeaveHours:
+              acc.totalLeaveHours +
+              (e.vacationHours || 0) +
+              (e.sickHours || 0) +
+              (e.trainingHours || 0),
+            totalNetHours: acc.totalNetHours + (e.totalNetHours || 0),
+            totalExpenses: acc.totalExpenses + (e.totalExpenses || 0),
+          }),
+          {
+            employeesCount: 0,
+            totalWorkDays: 0,
+            totalStandard100Hours: 0,
+            totalOvertime125Hours: 0,
+            totalOvertime150Hours: 0,
+            totalShabbat150Hours: 0,
+            totalNightHours: 0,
+            totalLeaveHours: 0,
+            totalNetHours: 0,
+            totalExpenses: 0,
+          }
+        );
+        setTotals(res.totals ? { ...computedTotals, ...res.totals } : computedTotals);
       }
     } catch (err) {
       console.error('Failed to load payroll integration preview', err);
@@ -311,13 +374,15 @@ export function ClientIntegrationsTab() {
     setSavingConfig(true);
     try {
       const res = await api.post('/api/client/integrations/config', {
-        activeSystem: nextSystem,
-        config: nextConfig,
+        activePayrollSystem: nextSystem,
+        payrollConfig: nextConfig,
         regenerateApiKey,
       });
-      if (res?.ok) {
-        setActiveSystem(res.activeSystem);
-        setConfig(res.config);
+      if (res?.success || res?.ok) {
+        setActiveSystem(res.activePayrollSystem || res.activeSystem);
+        if (res.payrollConfig || res.config) {
+          setConfig((prev) => ({ ...prev, ...(res.payrollConfig || res.config) }));
+        }
         setStatusMessage(
           isHe
             ? 'ההגדרות נשמרו בהצלחה!'
@@ -704,6 +769,39 @@ export function ClientIntegrationsTab() {
                 className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
               />
             </div>
+            <div>
+              <label className="block text-[11px] font-bold text-sky-400 mb-1">
+                {isHe ? 'סמל חופשה' : 'Код отпуска'}
+              </label>
+              <input
+                type="text"
+                value={config.codeVacation || '300'}
+                onChange={(e) => setConfig({ ...config, codeVacation: e.target.value })}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-rose-400 mb-1">
+                {isHe ? 'סמל מחלה' : 'Код больничного'}
+              </label>
+              <input
+                type="text"
+                value={config.codeSick || '310'}
+                onChange={(e) => setConfig({ ...config, codeSick: e.target.value })}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-indigo-400 mb-1">
+                {isHe ? 'סמל השתלמות' : 'Код обучения'}
+              </label>
+              <input
+                type="text"
+                value={config.codeTraining || '320'}
+                onChange={(e) => setConfig({ ...config, codeTraining: e.target.value })}
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono text-white"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
@@ -868,6 +966,9 @@ export function ClientIntegrationsTab() {
                 <th className="py-3 px-4 font-bold text-cyan-400">
                   {isHe ? 'שעות לילה' : 'Ночные'}
                 </th>
+                <th className="py-3 px-4 font-bold text-sky-400">
+                  {isHe ? 'חופשה/מחלה/השתלמות' : 'Отп/Бол/Обуч'}
+                </th>
                 <th className="py-3 px-4 font-bold text-white">
                   {isHe ? 'סה״כ שעות נטו' : 'Итого Нетто'}
                 </th>
@@ -879,20 +980,23 @@ export function ClientIntegrationsTab() {
             <tbody className="divide-y divide-slate-800/70">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-slate-400">
+                  <td colSpan={11} className="py-8 text-center text-slate-400">
                     {isHe ? 'טוען נתוני שכר...' : 'Загрузка данных зарплаты...'}
                   </td>
                 </tr>
               ) : employees.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="py-8 text-center text-slate-400">
+                  <td colSpan={11} className="py-8 text-center text-slate-400">
                     {isHe
                       ? 'אין עובדים פעילים בחודש זה'
                       : 'Нет данных по работникам за выбранный месяц'}
                   </td>
                 </tr>
               ) : (
-                employees.map((emp) => (
+                employees.map((emp) => {
+                  const leaveHrs = (emp.vacationHours || 0) + (emp.sickHours || 0) + (emp.trainingHours || 0);
+                  const leaveDays = (emp.vacationDays || 0) + (emp.sickDays || 0) + (emp.trainingDays || 0);
+                  return (
                   <tr key={emp.employeeId} className="hover:bg-slate-800/40 transition">
                     <td className="py-3 px-4 font-mono font-bold text-slate-300">
                       #{emp.employeeNumber}
@@ -914,6 +1018,9 @@ export function ClientIntegrationsTab() {
                     <td className="py-3 px-4 font-mono text-cyan-400">
                       {emp.totalNightHours.toFixed(2)}
                     </td>
+                    <td className="py-3 px-4 font-mono text-sky-300">
+                      {leaveDays > 0 ? `${leaveHrs.toFixed(1)}h (${leaveDays})` : '—'}
+                    </td>
                     <td className="py-3 px-4 font-mono font-black text-white">
                       {emp.totalNetHours.toFixed(2)}
                     </td>
@@ -921,7 +1028,8 @@ export function ClientIntegrationsTab() {
                       ₪{emp.totalExpenses.toFixed(2)}
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
             {employees.length > 0 && (
@@ -945,6 +1053,9 @@ export function ClientIntegrationsTab() {
                   </td>
                   <td className="py-3.5 px-4 font-mono text-cyan-400">
                     {totals.totalNightHours.toFixed(2)}
+                  </td>
+                  <td className="py-3.5 px-4 font-mono text-sky-300">
+                    {(totals.totalLeaveHours || 0).toFixed(1)}
                   </td>
                   <td className="py-3.5 px-4 font-mono text-white">
                     {totals.totalNetHours.toFixed(2)}

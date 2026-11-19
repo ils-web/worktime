@@ -20,6 +20,9 @@ export interface ReportRow {
   sessionsCount?: number;
   sessionIndex?: number;
   isCallout?: boolean;
+  entryType?: 'shift' | 'vacation' | 'sick' | 'training';
+  leaveId?: number;
+  isPlannedFuture?: boolean;
 }
 
 import { formatIsoToDisplayDate, getDayOfWeek, localizeSystemNote } from '@timetracker/shared';

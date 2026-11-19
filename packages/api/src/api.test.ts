@@ -637,6 +637,104 @@ describe('TimeTracker API Endpoints', () => {
     expect(profRes.body.employee.privacyConsentAt).toBeTruthy();
   });
 
+  it('14d. Client can plan future & manual vacation, sick leave, and training days into schedule, reports, payroll & worker app', async () => {
+    // 1. Plan 7-day calendar window (Sun Nov 22 -> Sat Nov 28, 2026) with skipOffDays=true (skips Fri/Sat -> creates 5 vacation days)
+    const vacRes = await request(app)
+      .post('/api/client/leave')
+      .set('Cookie', clientCookie)
+      .send({
+        employeeIds: [testEmployeeDbId],
+        entryType: 'vacation',
+        startDate: '2026-11-22',
+        endDate: '2026-11-28',
+        hours: 8.4,
+        note: 'Ежегодный отпуск',
+        skipOffDays: true,
+      });
+
+    expect(vacRes.status).toBe(200);
+    expect(vacRes.body.success).toBe(true);
+    expect(vacRes.body.count).toBe(5);
+
+    // 2. Add single Sick Leave day & single Training Day manually
+    const sickRes = await request(app)
+      .post('/api/client/leave')
+      .set('Cookie', clientCookie)
+      .send({
+        empId: testEmpId,
+        entryType: 'sick',
+        startDate: '2026-11-15',
+        endDate: '2026-11-15',
+        hours: 8.4,
+        note: 'אישור מחלה',
+      });
+    expect(sickRes.status).toBe(200);
+    expect(sickRes.body.count).toBe(1);
+    const sickId = sickRes.body.entries[0].id;
+
+    const trainRes = await request(app)
+      .post('/api/client/leave')
+      .set('Cookie', clientCookie)
+      .send({
+        empId: testEmpId,
+        entryType: 'training',
+        startDate: '2026-11-16',
+        hours: 8.0,
+        note: 'Курс בטיחות',
+      });
+    expect(trainRes.status).toBe(200);
+    expect(trainRes.body.count).toBe(1);
+
+    // 3. Schedule endpoint returns dateEntries cleanly
+    const schedRes = await request(app)
+      .get('/api/client/schedule?startDate=2026-11-01&endDate=2026-11-30')
+      .set('Cookie', clientCookie);
+    expect(schedRes.status).toBe(200);
+    expect(schedRes.body.dateEntries.length).toBeGreaterThanOrEqual(7);
+
+    // 4. Hours report includes vacation, sick & training rows cleanly
+    const hoursRes = await request(app)
+      .get(`/api/client/hours?startDate=2026-11-01&endDate=2026-11-30&empId=${testEmpId}`)
+      .set('Cookie', clientCookie);
+    expect(hoursRes.status).toBe(200);
+    const vacRows = hoursRes.body.hours.filter((r: any) => r.entryType === 'vacation');
+    const sickRows = hoursRes.body.hours.filter((r: any) => r.entryType === 'sick');
+    const trainRows = hoursRes.body.hours.filter((r: any) => r.entryType === 'training');
+    expect(vacRows.length).toBe(5);
+    expect(sickRows.length).toBe(1);
+    expect(trainRows.length).toBe(1);
+    expect(sickRows[0].netHours).toBe(8.4);
+
+    // 5. Payroll Michpal export separates vacation/sick/training into salary codes 300/310/320
+    const payrollRes = await request(app)
+      .get('/api/client/integrations/export?month=2026-11&system=michpal')
+      .set('Cookie', clientCookie);
+    expect(payrollRes.status).toBe(200);
+    expect(payrollRes.text).toContain('300');
+    expect(payrollRes.text).toContain('310');
+    expect(payrollRes.text).toContain('320');
+
+    // 6. Worker report includes leaveSummary and rows
+    const workerRep = await request(app).get(`/api/worker/report/${testEmpId}?month=2026-11`);
+    expect(workerRep.status).toBe(200);
+    expect(workerRep.body.summary.leaveSummary.vacationDays).toBe(5);
+    expect(workerRep.body.summary.leaveSummary.sickDays).toBe(1);
+    expect(workerRep.body.summary.leaveSummary.trainingDays).toBe(1);
+
+    // 7. Update & Delete leave record
+    const editRes = await request(app)
+      .put(`/api/client/leave/${sickId}`)
+      .set('Cookie', clientCookie)
+      .send({ hours: 4.2, note: '50% по закону' });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.entry.hours).toBe(4.2);
+
+    const delRes = await request(app)
+      .delete(`/api/client/leave/${sickId}`)
+      .set('Cookie', clientCookie);
+    expect(delRes.status).toBe(200);
+  }, 15000);
+
   it('15. Owner can delete client and cleanup test clients', async () => {
     const ownerToken = signSessionToken({ id: 'owner', role: 'owner', name: 'Master Owner' });
     const ownerCookie = `session=${ownerToken}`;

@@ -14,6 +14,8 @@ import {
   evaluateGlobalMonthlyStatus,
   localizeSystemNote,
   isSystemGpsNote,
+  enumerateDateRange,
+  isLeaveEntryType,
 } from './time';
 import { calculateClientBilling } from './billing';
 
@@ -431,5 +433,27 @@ describe('Billing Rules', () => {
     expect(breakdown[1]!.overtimeHours).toBe(0);
     expect(breakdown[1]!.overtime125Hours).toBe(0);
     expect(breakdown[1]!.overtime150Hours).toBe(0);
+  });
+
+  it('enumerates date ranges and localizes leave / training notes', () => {
+    expect(enumerateDateRange('2026-11-22', '2026-11-26')).toEqual([
+      '2026-11-22',
+      '2026-11-23',
+      '2026-11-24',
+      '2026-11-25',
+      '2026-11-26',
+    ]);
+    expect(enumerateDateRange('2026-11-26', '2026-11-22')).toEqual([]);
+
+    expect(isLeaveEntryType('vacation')).toBe(true);
+    expect(isLeaveEntryType('sick')).toBe(true);
+    expect(isLeaveEntryType('training')).toBe(true);
+    expect(isLeaveEntryType('morning')).toBe(false);
+
+    expect(localizeSystemNote('Отпуск • Ежегодный', 'he')).toBe('חופשה • Ежегодный');
+    expect(localizeSystemNote('Больничный', 'en')).toBe('Sick Leave');
+    expect(localizeSystemNote('День обучения • Safety', 'he')).toBe('השתלמות • Safety');
+    expect(isSystemGpsNote('Отпуск')).toBe(true);
+    expect(isSystemGpsNote('Просто комментарий')).toBe(false);
   });
 });

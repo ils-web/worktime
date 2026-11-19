@@ -687,19 +687,37 @@ export async function generatePdfReport(
 
     const isEven = i % 2 === 0;
 
-    // Row background (alternating zebra stripes, with warm highlight for repeat call-out shifts)
+    // Row background (alternating zebra stripes, with soft accents for repeat call-outs and leave days)
+    const rowBg = r.entryType === 'vacation'
+      ? rgb(0.93, 0.97, 1.0)
+      : r.entryType === 'sick'
+        ? rgb(1.0, 0.94, 0.95)
+        : r.entryType === 'training'
+          ? rgb(0.95, 0.94, 1.0)
+          : r.isCallout
+            ? rgb(1.0, 0.98, 0.93)
+            : isEven
+              ? rgb(0.98, 0.99, 1.0)
+              : rgb(1, 1, 1);
+    const rowBorder = r.entryType === 'vacation'
+      ? rgb(0.65, 0.82, 0.96)
+      : r.entryType === 'sick'
+        ? rgb(0.95, 0.72, 0.76)
+        : r.entryType === 'training'
+          ? rgb(0.76, 0.73, 0.96)
+          : r.isCallout
+            ? rgb(0.95, 0.78, 0.45)
+            : rgb(0.9, 0.92, 0.95);
+    const hasAccentBorder = Boolean(r.isCallout || (r.entryType && r.entryType !== 'shift'));
+
     page.drawRectangle({
       x: startX,
       y: y - 4,
       width: totalTableWidth,
       height: rowHeight,
-      color: r.isCallout
-        ? rgb(1.0, 0.98, 0.93)
-        : isEven
-          ? rgb(0.98, 0.99, 1.0)
-          : rgb(1, 1, 1),
-      borderColor: r.isCallout ? rgb(0.95, 0.78, 0.45) : rgb(0.9, 0.92, 0.95),
-      borderWidth: r.isCallout ? 0.6 : 0.4,
+      color: rowBg,
+      borderColor: rowBorder,
+      borderWidth: hasAccentBorder ? 0.6 : 0.4,
     });
 
     // Draw row cells

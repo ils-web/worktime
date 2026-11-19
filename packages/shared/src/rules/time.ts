@@ -451,6 +451,28 @@ export function addDays(dateStr: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+export function isLeaveEntryType(entryType?: string | null): entryType is 'vacation' | 'sick' | 'training' {
+  return entryType === 'vacation' || entryType === 'sick' || entryType === 'training';
+}
+
+/**
+ * Enumerates all ISO calendar dates ("YYYY-MM-DD") from startDate to endDate (inclusive), capped at maxDays.
+ */
+export function enumerateDateRange(startDate: string, endDate: string, maxDays = 120): string[] {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    return [];
+  }
+  if (endDate < startDate) return [];
+  const dates: string[] = [];
+  let cur = startDate;
+  for (let i = 0; i < maxDays; i++) {
+    dates.push(cur);
+    if (cur >= endDate) break;
+    cur = addDays(cur, 1);
+  }
+  return dates;
+}
+
 /**
  * Formats YYYY-MM-DD (or ISO string) into DD/MM/YYYY.
  */
@@ -697,7 +719,19 @@ export function isSystemGpsNote(noteText?: string | null): boolean {
     noteText.includes('Повторный вызов') ||
     noteText.includes('Repeat Call-out') ||
     noteText.includes('קריאה חוזרת') ||
-    noteText.includes('استدعاء إضافي')
+    noteText.includes('استدعاء إضافي') ||
+    noteText === 'Отпуск' ||
+    noteText.startsWith('Отпуск •') ||
+    noteText === 'חופשה' ||
+    noteText.startsWith('חופשה •') ||
+    noteText === 'Больничный' ||
+    noteText.startsWith('Больничный •') ||
+    noteText === 'מחלה' ||
+    noteText.startsWith('מחלה •') ||
+    noteText === 'День обучения' ||
+    noteText.startsWith('День обучения •') ||
+    noteText === 'השתלמות' ||
+    noteText.startsWith('השתלמות •')
   );
 }
 
@@ -843,6 +877,26 @@ export function localizeSystemNote(noteText?: string | null, lang: string = 'he'
       if (targetLang === 'he') return `קריאה חוזרת (משמרת #${shiftNum})`;
       if (targetLang === 'ar') return `استدعاء إضافي (وردية #${shiftNum})`;
       return `Repeat Call-out (Shift #${shiftNum})`;
+    }
+
+    // 6. Leave & Training day tags (vacation / sick / training)
+    if (part === 'Отпуск' || part === 'חופשה' || part === 'Vacation' || part === 'إجازة') {
+      if (targetLang === 'ru') return 'Отпуск';
+      if (targetLang === 'he') return 'חופשה';
+      if (targetLang === 'ar') return 'إجازة';
+      return 'Vacation';
+    }
+    if (part === 'Больничный' || part === 'מחלה' || part === 'Sick Leave' || part === 'إجازة مرضية') {
+      if (targetLang === 'ru') return 'Больничный';
+      if (targetLang === 'he') return 'מחלה';
+      if (targetLang === 'ar') return 'إجازة مرضية';
+      return 'Sick Leave';
+    }
+    if (part === 'День обучения' || part === 'השתלמות' || part === 'Training Day' || part === 'يوم تدريب') {
+      if (targetLang === 'ru') return 'День обучения';
+      if (targetLang === 'he') return 'השתלמות';
+      if (targetLang === 'ar') return 'يوم تدريب';
+      return 'Training Day';
     }
 
     return part;

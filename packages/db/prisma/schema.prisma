@@ -54,8 +54,9 @@ model Client {
 
   employees       Employee[]
   foremen         Foreman[]
-  schedules       Schedule[]
-  logs            TimeLog[]
+  schedules           Schedule[]
+  dateScheduleEntries ScheduleDateEntry[]
+  logs                TimeLog[]
   invoices        Invoice[]
   dailyNotes      DailyNote[]
   sites           WorkSite[]
@@ -90,10 +91,11 @@ model Employee {
 
   foremanId String?
   client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  foreman   Foreman? @relation(fields: [foremanId], references: [id], onDelete: SetNull)
-  logs      TimeLog[]
-  schedules Schedule[]
-  dailyNotes DailyNote[]
+  foreman             Foreman?            @relation(fields: [foremanId], references: [id], onDelete: SetNull)
+  logs                TimeLog[]
+  schedules           Schedule[]
+  dateScheduleEntries ScheduleDateEntry[]
+  dailyNotes          DailyNote[]
   sites     EmployeeSite[]
 
   @@index([clientId])
@@ -144,6 +146,26 @@ model Schedule {
 
   @@unique([employeeId, dayOfWeek])
   @@index([clientId])
+}
+
+model ScheduleDateEntry {
+  id         Int      @id @default(autoincrement())
+  clientId   String
+  employeeId Int
+  date       String   // YYYY-MM-DD in Asia/Jerusalem
+  entryType  String   // "vacation" | "sick" | "training" | "morning" | "evening" | "night" | "morning_evening" | "morning_night" | "evening_night" | "double" | "off"
+  hours      Float    @default(0) // Paid/credited hours per day (e.g. 8.4)
+  note       String?
+  isManual   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  client     Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([clientId, date])
+  @@index([employeeId, date])
 }
 
 model DailyNote {

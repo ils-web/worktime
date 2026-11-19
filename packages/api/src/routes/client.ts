@@ -4,7 +4,6 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@timetracker/db';
 import {
-  calculateDailyHours,
   calculateDailySessionsBreakdown,
   getJerusalemParts,
   WorkSession,
@@ -18,8 +17,9 @@ import {
   getDayOfWeek,
   evaluateGlobalMonthlyStatus,
   GlobalMonthlyEvaluation,
-  DEFAULT_COMPANY_POSITIONS,
   normalizePositionsList,
+  enumerateDateRange,
+  isLeaveEntryType,
 } from '@timetracker/shared';
 import { authRequired, requireRole } from '../middleware/auth';
 import { encryptField, decryptField } from '../utils/encryption';
@@ -588,16 +588,38 @@ clientRouter.delete('/foremen/:id', requireRole('client'), async (req: Request, 
 });
 
 /**
- * 8. Schedules: Get & Set
+ * 8. Schedules: Get & Set (Weekly template + Specific date entries for vacation / sick / training / overrides)
  */
 clientRouter.get('/schedule', async (req: Request, res: Response) => {
   try {
     const clientId = getTargetClientId(req);
-    const schedules = await prisma.schedule.findMany({
-      where: { clientId },
-      include: { employee: { select: { empId: true, name: true } } },
-    });
-    res.json({ success: true, schedules });
+    const isForeman = req.user?.role === 'foreman';
+    const foremanFilter = isForeman ? { employee: { foremanId: req.user?.id } } : {};
+
+    const todayStr = getJerusalemParts(new Date()).dateStr;
+    const startDateParam = (req.query['startDate'] as string | undefined) || addDays(todayStr, -60);
+    const endDateParam = (req.query['endDate'] as string | undefined) || addDays(todayStr, 365);
+
+    const [schedules, dateEntries] = await Promise.all([
+      prisma.schedule.findMany({
+        where: { clientId, ...foremanFilter },
+        include: { employee: { select: { id: true, empId: true, name: true } } },
+      }),
+      prisma.scheduleDateEntry.findMany({
+        where: {
+          clientId,
+          ...foremanFilter,
+          date: {
+            gte: startDateParam,
+            lte: endDateParam,
+          },
+        },
+        include: { employee: { select: { id: true, empId: true, name: true } } },
+        orderBy: [{ date: 'asc' }, { employeeId: 'asc' }],
+      }),
+    ]);
+
+    res.json({ success: true, schedules, dateEntries });
   } catch (err) {
     console.error('Get schedule error:', err);
     res.status(500).json({ error: 'Ошибка получения расписания' });
@@ -607,14 +629,45 @@ clientRouter.get('/schedule', async (req: Request, res: Response) => {
 clientRouter.post('/schedule', async (req: Request, res: Response) => {
   try {
     const clientId = getTargetClientId(req);
-    const { items, employeeId, dayOfWeek, shiftType } = req.body;
+    const isForeman = req.user?.role === 'foreman';
+    const { items, dateOverrides, employeeId, dayOfWeek, shiftType } = req.body;
 
+    // Verify access to referenced employees when acting as foreman or updating overrides
+    const referencedEmpIds = new Set<number>();
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        if (typeof it?.employeeId === 'number') referencedEmpIds.add(it.employeeId);
+      }
+    }
+    if (Array.isArray(dateOverrides)) {
+      for (const ov of dateOverrides) {
+        if (typeof ov?.employeeId === 'number') referencedEmpIds.add(ov.employeeId);
+      }
+    }
+    if (typeof employeeId === 'number') referencedEmpIds.add(employeeId);
+
+    const allowedEmpIds = new Set<number>();
+    if (referencedEmpIds.size > 0) {
+      const emps = await prisma.employee.findMany({
+        where: {
+          id: { in: Array.from(referencedEmpIds) },
+          clientId,
+          ...(isForeman ? { foremanId: req.user?.id } : {}),
+        },
+        select: { id: true },
+      });
+      for (const e of emps) allowedEmpIds.add(e.id);
+    }
+
+    let savedWeeklyCount = 0;
     if (Array.isArray(items) && items.length > 0) {
       const validItems = items.filter(
         (it) =>
           typeof it.employeeId === 'number' &&
+          allowedEmpIds.has(it.employeeId) &&
           typeof it.dayOfWeek === 'number' &&
-          typeof it.shiftType === 'string'
+          typeof it.shiftType === 'string' &&
+          !isLeaveEntryType(it.shiftType)
       );
 
       // Process in chunks of 100 inside Prisma transactions to avoid connection pool exhaustion on 400+ workers
@@ -641,8 +694,75 @@ clientRouter.post('/schedule', async (req: Request, res: Response) => {
           )
         );
       }
+      savedWeeklyCount = validItems.length;
+    }
 
-      res.json({ success: true, count: validItems.length });
+    let savedOverridesCount = 0;
+    if (Array.isArray(dateOverrides) && dateOverrides.length > 0) {
+      const validOverrides = dateOverrides.filter(
+        (ov) =>
+          typeof ov?.employeeId === 'number' &&
+          allowedEmpIds.has(ov.employeeId) &&
+          typeof ov?.date === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(ov.date)
+      );
+
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < validOverrides.length; i += CHUNK_SIZE) {
+        const chunk = validOverrides.slice(i, i + CHUNK_SIZE);
+        await prisma.$transaction(
+          chunk.map((ov) => {
+            if (ov.remove) {
+              return prisma.scheduleDateEntry.deleteMany({
+                where: {
+                  clientId,
+                  employeeId: ov.employeeId,
+                  date: ov.date,
+                },
+              });
+            }
+            const entryType = String(ov.entryType || 'off');
+            const defaultHrs = isLeaveEntryType(entryType)
+              ? typeof ov.hours === 'number' && ov.hours >= 0
+                ? ov.hours
+                : 8.4
+              : 0;
+            return prisma.scheduleDateEntry.upsert({
+              where: {
+                employeeId_date: {
+                  employeeId: ov.employeeId,
+                  date: ov.date,
+                },
+              },
+              update: {
+                entryType,
+                hours: defaultHrs,
+                ...(ov.note !== undefined ? { note: ov.note ? String(ov.note).trim() : null } : {}),
+                isManual: true,
+              },
+              create: {
+                clientId,
+                employeeId: ov.employeeId,
+                date: ov.date,
+                entryType,
+                hours: defaultHrs,
+                note: ov.note ? String(ov.note).trim() : null,
+                isManual: true,
+              },
+            });
+          })
+        );
+      }
+      savedOverridesCount = validOverrides.length;
+    }
+
+    if (Array.isArray(items) || Array.isArray(dateOverrides)) {
+      res.json({ success: true, count: savedWeeklyCount, overridesCount: savedOverridesCount });
+      return;
+    }
+
+    if (!allowedEmpIds.has(employeeId)) {
+      res.status(404).json({ error: 'Сотрудник не найден' });
       return;
     }
 
@@ -658,6 +778,220 @@ clientRouter.post('/schedule', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('Save schedule error:', err);
     res.status(500).json({ error: 'Ошибка сохранения расписания' });
+  }
+});
+
+const leavePlanSchema = z.object({
+  employeeIds: z.array(z.number().int().positive()).optional(),
+  empId: z.string().optional(),
+  entryType: z.enum(['vacation', 'sick', 'training']),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hours: z.coerce.number().min(0).max(24).default(8.4),
+  note: z.string().max(300).optional().nullable(),
+  skipOffDays: z.boolean().default(true),
+});
+
+/**
+ * 8.1 Planned & Manual Leave / Training Days (Отпуск, Больничный, Обучение)
+ */
+clientRouter.post('/leave', async (req: Request, res: Response) => {
+  try {
+    const clientId = getTargetClientId(req);
+    const isForeman = req.user?.role === 'foreman';
+    const data = leavePlanSchema.parse(req.body);
+
+    const endDate = data.endDate || data.startDate;
+    if (endDate < data.startDate) {
+      res.status(400).json({ error: 'Дата окончания не может быть раньше даты начала' });
+      return;
+    }
+
+    const dates = enumerateDateRange(data.startDate, endDate, 90);
+    if (dates.length === 0) {
+      res.status(400).json({ error: 'Некорректный диапазон дат (максимум 90 дней за раз)' });
+      return;
+    }
+
+    const empWhere: any = {
+      clientId,
+      ...(isForeman ? { foremanId: req.user?.id } : {}),
+    };
+
+    if (data.employeeIds && data.employeeIds.length > 0) {
+      empWhere.id = { in: data.employeeIds };
+    } else if (data.empId) {
+      empWhere.empId = data.empId;
+    } else {
+      res.status(400).json({ error: 'Не выбран ни один сотрудник' });
+      return;
+    }
+
+    const employees = await prisma.employee.findMany({
+      where: empWhere,
+      include: { schedules: true },
+    });
+
+    if (employees.length === 0) {
+      res.status(404).json({ error: 'Сотрудники не найдены' });
+      return;
+    }
+
+    const cleanNote = data.note?.trim() || null;
+    const ops: any[] = [];
+    const createdDates: string[] = [];
+
+    for (const emp of employees) {
+      const schedByDow = new Map<number, string>();
+      for (const s of emp.schedules) {
+        schedByDow.set(s.dayOfWeek, s.shiftType);
+      }
+
+      for (const dStr of dates) {
+        if (data.skipOffDays && dates.length > 1) {
+          const [y, m, d] = dStr.split('-').map(Number);
+          const dow = new Date(Date.UTC(y!, m! - 1, d!, 12, 0, 0)).getUTCDay();
+          const schedShift = schedByDow.get(dow);
+          const isDayOff = schedShift !== undefined ? schedShift === 'off' : dow === 5 || dow === 6;
+          if (isDayOff) {
+            continue;
+          }
+        }
+
+        createdDates.push(dStr);
+        ops.push(
+          prisma.scheduleDateEntry.upsert({
+            where: {
+              employeeId_date: {
+                employeeId: emp.id,
+                date: dStr,
+              },
+            },
+            update: {
+              entryType: data.entryType,
+              hours: data.hours,
+              note: cleanNote,
+              isManual: true,
+            },
+            create: {
+              clientId,
+              employeeId: emp.id,
+              date: dStr,
+              entryType: data.entryType,
+              hours: data.hours,
+              note: cleanNote,
+              isManual: true,
+            },
+          })
+        );
+      }
+    }
+
+    if (ops.length === 0) {
+      res.status(400).json({
+        error:
+          'В выбранном диапазоне нет рабочих дней по графику (попробуйте снять галочку «Пропускать выходные»)',
+      });
+      return;
+    }
+
+    const results = [];
+    const CHUNK_SIZE = 100;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunkRes = await prisma.$transaction(ops.slice(i, i + CHUNK_SIZE));
+      results.push(...chunkRes);
+    }
+
+    res.json({ success: true, count: results.length, entries: results });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: 'Проверьте корректность данных (тип, даты, часы)' });
+      return;
+    }
+    console.error('Create leave error:', err);
+    res.status(500).json({ error: 'Ошибка сохранения отпуска / больничного / обучения' });
+  }
+});
+
+clientRouter.put('/leave/:id', async (req: Request, res: Response) => {
+  try {
+    const clientId = getTargetClientId(req);
+    const isForeman = req.user?.role === 'foreman';
+    const id = parseInt(req.params['id'] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: 'Некорректный ID записи' });
+      return;
+    }
+
+    const existing = await prisma.scheduleDateEntry.findFirst({
+      where: {
+        id,
+        clientId,
+        ...(isForeman ? { employee: { foremanId: req.user?.id } } : {}),
+      },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Запись не найдена' });
+      return;
+    }
+
+    const updateSchema = z.object({
+      entryType: z.enum(['vacation', 'sick', 'training']).optional(),
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      hours: z.coerce.number().min(0).max(24).optional(),
+      note: z.string().max(300).optional().nullable(),
+    });
+    const parsed = updateSchema.parse(req.body);
+
+    const updated = await prisma.scheduleDateEntry.update({
+      where: { id },
+      data: {
+        ...(parsed.entryType !== undefined ? { entryType: parsed.entryType } : {}),
+        ...(parsed.date !== undefined ? { date: parsed.date } : {}),
+        ...(parsed.hours !== undefined ? { hours: parsed.hours } : {}),
+        ...(parsed.note !== undefined ? { note: parsed.note?.trim() || null } : {}),
+        isManual: true,
+      },
+    });
+
+    res.json({ success: true, entry: updated });
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      res.status(400).json({ error: 'Неверные данные для обновления' });
+      return;
+    }
+    console.error('Update leave error:', err);
+    res.status(500).json({ error: 'Ошибка обновления записи' });
+  }
+});
+
+clientRouter.delete('/leave/:id', async (req: Request, res: Response) => {
+  try {
+    const clientId = getTargetClientId(req);
+    const isForeman = req.user?.role === 'foreman';
+    const id = parseInt(req.params['id'] as string, 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: 'Некорректный ID записи' });
+      return;
+    }
+
+    const existing = await prisma.scheduleDateEntry.findFirst({
+      where: {
+        id,
+        clientId,
+        ...(isForeman ? { employee: { foremanId: req.user?.id } } : {}),
+      },
+    });
+    if (!existing) {
+      res.status(404).json({ error: 'Запись не найдена' });
+      return;
+    }
+
+    await prisma.scheduleDateEntry.delete({ where: { id } });
+    res.json({ success: true });
+  } catch (err) {
+    console.error('Delete leave error:', err);
+    res.status(500).json({ error: 'Ошибка удаления записи' });
   }
 });
 
@@ -790,7 +1124,9 @@ clientRouter.get('/logs/recent', async (req: Request, res: Response) => {
         }),
       ]);
 
-      const todayRows = reportResult.rows.filter((r) => r.date === todayStr);
+      const todayRows = reportResult.rows.filter(
+        (r) => r.date === todayStr && (!r.entryType || r.entryType === 'shift')
+      );
 
       let totalCompletedHours = 0;
       for (const r of todayRows) {
@@ -1073,10 +1409,15 @@ clientRouter.put('/logs/manual', async (req: Request, res: Response) => {
 clientRouter.delete('/logs/manual', async (req: Request, res: Response) => {
   try {
     const clientId = getTargetClientId(req);
-    const { logIds, empId, date } = req.body || {};
+    const { logIds, empId, date, leaveId } = req.body || {};
 
     let deletedCount = 0;
-    if (Array.isArray(logIds) && logIds.length > 0) {
+    if (typeof leaveId === 'number' && leaveId > 0) {
+      const result = await prisma.scheduleDateEntry.deleteMany({
+        where: { id: leaveId, clientId },
+      });
+      deletedCount = result.count;
+    } else if (Array.isArray(logIds) && logIds.length > 0) {
       const result = await prisma.timeLog.deleteMany({
         where: { id: { in: logIds }, clientId },
       });
@@ -1160,8 +1501,22 @@ export async function computeClientReportRows(
           },
         },
       },
+      dateScheduleEntries: {
+        where: {
+          date: {
+            gte: startDateStr,
+            lte: endDateStr,
+          },
+          entryType: {
+            in: ['vacation', 'sick', 'training'],
+          },
+        },
+        orderBy: { date: 'asc' },
+      },
     },
   });
+
+  const todayJerusalemStr = getJerusalemParts(new Date()).dateStr;
 
   interface TrackedSession extends WorkSession {
     inLogId: number;
@@ -1320,8 +1675,48 @@ export async function computeClientReportRows(
           sessionsCount: sortedDaySessions.length,
           sessionIndex: sc.sessionIndex,
           isCallout: sc.isCallout,
+          entryType: 'shift',
         });
       }
+    }
+
+    // 5. Add Vacation, Sick Leave, and Training entries within [startDateStr, endDateStr]
+    for (const leave of emp.dateScheduleEntries || []) {
+      const baseLabel =
+        leave.entryType === 'vacation'
+          ? 'Отпуск'
+          : leave.entryType === 'sick'
+            ? 'Больничный'
+            : 'День обучения';
+      const customNote = (leave.note || '').trim();
+      const noteParts = [baseLabel];
+      if (customNote) noteParts.push(customNote);
+      const creditedHours = Math.round((leave.hours || 0) * 100) / 100;
+
+      reportRows.push({
+        empId: emp.empId,
+        name: emp.name,
+        date: leave.date,
+        dayOfWeek: getDayOfWeek(leave.date, 'he'),
+        firstIn: '—',
+        lastOut: '—',
+        grossHours: creditedHours,
+        lunchDeducted: 0,
+        netHours: creditedHours,
+        nightHours: 0,
+        saturdayHours: 0,
+        overtimeHours: 0,
+        overtime125Hours: 0,
+        overtime150Hours: 0,
+        notes: noteParts.join(' • '),
+        isManual: true,
+        entryType: leave.entryType as 'vacation' | 'sick' | 'training',
+        leaveId: leave.id,
+        isPlannedFuture: leave.date > todayJerusalemStr,
+        sessionsCount: 1,
+        sessionIndex: 1,
+        isCallout: false,
+      });
     }
   }
 

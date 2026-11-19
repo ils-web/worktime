@@ -3,9 +3,7 @@ import { z } from 'zod';
 import { prisma } from '@timetracker/db';
 import {
   checkGeofence,
-  calculateHaversineDistance,
   estimateNormativeTransitMinutes,
-  calculateDailyHours,
   calculateDailySessionsBreakdown,
   getJerusalemParts,
   WorkSession,
@@ -17,6 +15,7 @@ import {
   addDays,
   evaluateGlobalMonthlyStatus,
   GlobalMonthlyEvaluation,
+  isLeaveEntryType,
 } from '@timetracker/shared';
 import { generatePdfReport } from '../services/pdfReportService';
 import { generateCsvReport, ReportRow } from '../services/csvReportService';
@@ -128,7 +127,7 @@ async function computeWorkerMonthData(
   const qStart = jerusalemDateTimeToDate(monthStartStr, '00:00');
   const qEnd = jerusalemDateTimeToDate(addDays(monthEndStr, 1), '23:59');
 
-  const [logs, dailyNotes] = await Promise.all([
+  const [logs, dailyNotes, leaveEntries] = await Promise.all([
     prisma.timeLog.findMany({
       where: {
         empId,
@@ -142,6 +141,14 @@ async function computeWorkerMonthData(
         date: { gte: monthStartStr, lte: monthEndStr },
       },
       orderBy: { id: 'asc' },
+    }),
+    prisma.scheduleDateEntry.findMany({
+      where: {
+        employee: { empId },
+        date: { gte: monthStartStr, lte: monthEndStr },
+        entryType: { in: ['vacation', 'sick', 'training'] },
+      },
+      orderBy: { date: 'asc' },
     }),
   ]);
 
@@ -262,9 +269,67 @@ async function computeWorkerMonthData(
         sessionsCount: sc.sessionsCount,
         sessionIndex: sc.sessionIndex,
         isCallout: sc.isCallout,
+        entryType: 'shift' as const,
       });
     }
   }
+
+  let vacationDays = 0;
+  let vacationHours = 0;
+  let sickDays = 0;
+  let sickHours = 0;
+  let trainingDays = 0;
+  let trainingHours = 0;
+  const todayStr = getJerusalemParts(new Date()).dateStr;
+
+  for (const leave of leaveEntries) {
+    const creditedHours = Math.round((leave.hours || 0) * 100) / 100;
+    totalNet += creditedHours;
+
+    if (leave.entryType === 'vacation') {
+      vacationDays += 1;
+      vacationHours += creditedHours;
+    } else if (leave.entryType === 'sick') {
+      sickDays += 1;
+      sickHours += creditedHours;
+    } else if (leave.entryType === 'training') {
+      trainingDays += 1;
+      trainingHours += creditedHours;
+    }
+
+    const baseLabel =
+      leave.entryType === 'vacation'
+        ? 'Отпуск'
+        : leave.entryType === 'sick'
+          ? 'Больничный'
+          : 'День обучения';
+    const noteParts = [baseLabel];
+    if (leave.note?.trim()) noteParts.push(leave.note.trim());
+
+    days.push({
+      date: leave.date,
+      dayOfWeek: getDayOfWeek(leave.date, 'he'),
+      firstIn: '—',
+      lastOut: '—',
+      grossHours: creditedHours,
+      lunchDeducted: 0,
+      netHours: creditedHours,
+      nightHours: 0,
+      saturdayHours: 0,
+      overtimeHours: 0,
+      overtime125Hours: 0,
+      overtime150Hours: 0,
+      isManual: true,
+      notes: noteParts.join(' • '),
+      sessionsCount: 1,
+      sessionIndex: 1,
+      isCallout: false,
+      entryType: leave.entryType as 'vacation' | 'sick' | 'training',
+      isPlannedFuture: leave.date > todayStr,
+    });
+  }
+
+  days.sort((a, b) => a.date.localeCompare(b.date) || (a.sessionIndex || 1) - (b.sessionIndex || 1));
 
   return {
     totalNet: Math.round(totalNet * 100) / 100,
@@ -273,6 +338,14 @@ async function computeWorkerMonthData(
     totalOvertime: Math.round(totalOt * 100) / 100,
     totalOvertime125: Math.round(totalOt125 * 100) / 100,
     totalOvertime150: Math.round(totalOt150 * 100) / 100,
+    leaveSummary: {
+      vacationDays,
+      vacationHours: Math.round(vacationHours * 100) / 100,
+      sickDays,
+      sickHours: Math.round(sickHours * 100) / 100,
+      trainingDays,
+      trainingHours: Math.round(trainingHours * 100) / 100,
+    },
     days,
   };
 }
@@ -283,6 +356,9 @@ async function computeWorkerMonthData(
 workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
   try {
     const empId = req.params['empId'] as string;
+
+    const todayStr = getJerusalemParts(new Date()).dateStr;
+    const upcomingEndStr = addDays(todayStr, 30);
 
     const employee = await prisma.employee.findUnique({
       where: { empId },
@@ -297,6 +373,15 @@ workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
           },
         },
         schedules: true,
+        dateScheduleEntries: {
+          where: {
+            date: {
+              gte: addDays(todayStr, -1),
+              lte: upcomingEndStr,
+            },
+          },
+          orderBy: { date: 'asc' },
+        },
         sites: {
           include: { site: true },
         },
@@ -337,8 +422,13 @@ workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
 
     if (employee.autoCloseShift && isOnShift && activeClockInTime) {
       const inParts = getJerusalemParts(activeClockInTime);
+      const dateOverride = (employee.dateScheduleEntries || []).find((e) => e.date === inParts.dateStr);
       const daySchedule = employee.schedules.find((s) => s.dayOfWeek === inParts.dayOfWeek);
-      const rawShiftType = (daySchedule?.shiftType && daySchedule.shiftType !== 'off') ? daySchedule.shiftType : 'morning';
+      const effectiveDayShift = dateOverride?.entryType ?? daySchedule?.shiftType;
+      const rawShiftType =
+        effectiveDayShift && effectiveDayShift !== 'off' && !isLeaveEntryType(effectiveDayShift)
+          ? effectiveDayShift
+          : 'morning';
       let resolvedShiftType = rawShiftType;
 
       // When scheduled with two shifts in a day, determine which shift window applies from the clock-in time:
@@ -354,7 +444,11 @@ workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
       }
 
       scheduledShiftType = resolvedShiftType;
-      const shiftWindow = effectiveShifts?.[resolvedShiftType as keyof ClientShiftsConfig] || { start: '08:00', end: '17:00' };
+      const shiftCandidate = effectiveShifts?.[resolvedShiftType as 'morning' | 'evening' | 'night'];
+      const shiftWindow =
+        shiftCandidate && typeof shiftCandidate.end === 'string'
+          ? shiftCandidate
+          : { start: '08:00', end: '17:00' };
       const scheduledEndDate = getScheduledShiftEndTime(activeClockInTime, shiftWindow.end);
       scheduledEndTimeStr = scheduledEndDate.toISOString();
 
@@ -465,6 +559,29 @@ workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
       }
     }
 
+    const upcomingEntries = employee.dateScheduleEntries || [];
+    const todayEntry = upcomingEntries.find((e) => e.date === todayStr) || null;
+    const todayLeave =
+      todayEntry && (todayEntry.entryType === 'vacation' || todayEntry.entryType === 'sick' || todayEntry.entryType === 'training')
+        ? {
+            entryType: todayEntry.entryType,
+            hours: todayEntry.hours,
+            note: todayEntry.note ?? null,
+          }
+        : null;
+    const upcomingLeaves = upcomingEntries
+      .filter(
+        (e) =>
+          e.date >= todayStr &&
+          (e.entryType === 'vacation' || e.entryType === 'sick' || e.entryType === 'training')
+      )
+      .map((e) => ({
+        date: e.date,
+        entryType: e.entryType,
+        hours: e.hours,
+        note: e.note ?? null,
+      }));
+
     res.json({
       success: true,
       employee: {
@@ -484,6 +601,7 @@ workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
         geofence: employee.geofence,
         sites: sitesList,
         shifts: effectiveShifts,
+        schedules: employee.schedules,
       },
       status: {
         isOnShift,
@@ -495,6 +613,8 @@ workerRouter.get('/profile/:empId', async (req: Request, res: Response) => {
         autoClosedDueToShiftEnd,
         autoClosedDueToStrictGps,
         lastExitedSiteName,
+        todayLeave,
+        upcomingLeaves,
       },
     });
   } catch (err) {
@@ -1211,6 +1331,7 @@ workerRouter.get('/report/:empId', async (req: Request, res: Response) => {
         totalOvertime: monthData.totalOvertime,
         totalOvertime125: monthData.totalOvertime125,
         totalOvertime150: monthData.totalOvertime150,
+        leaveSummary: monthData.leaveSummary,
       },
       globalMonthlyStatus,
       days: monthData.days,
@@ -1268,6 +1389,7 @@ workerRouter.get('/report/:empId/pdf', async (req: Request, res: Response) => {
       sessionsCount: d.sessionsCount,
       sessionIndex: d.sessionIndex,
       isCallout: d.isCallout,
+      entryType: d.entryType,
     }));
 
     const pdfBytes = await generatePdfReport(
@@ -1335,6 +1457,7 @@ workerRouter.get('/report/:empId/csv', async (req: Request, res: Response) => {
       sessionsCount: d.sessionsCount,
       sessionIndex: d.sessionIndex,
       isCallout: d.isCallout,
+      entryType: d.entryType,
     }));
 
     const csvData = generateCsvReport(rows, employee.client.name, lang);

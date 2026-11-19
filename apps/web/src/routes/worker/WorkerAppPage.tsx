@@ -38,6 +38,7 @@ import {
   getDayOfWeek,
   getJerusalemParts,
   GlobalMonthlyEvaluation,
+  isLeaveEntryType,
 } from '@timetracker/shared';
 
 export interface WorkerSite {
@@ -129,6 +130,13 @@ function saveCachedStatus(empId: string, st: WorkerStatus): void {
   }
 }
 
+interface WorkerLeaveItem {
+  date?: string;
+  entryType: 'vacation' | 'sick' | 'training';
+  hours: number;
+  note?: string | null;
+}
+
 interface WorkerStatus {
   isOnShift: boolean;
   lastAction: string | null;
@@ -139,6 +147,8 @@ interface WorkerStatus {
   scheduledShiftType?: string | null;
   autoClosedDueToShiftEnd?: boolean;
   autoClosedDueToStrictGps?: boolean;
+  todayLeave?: WorkerLeaveItem | null;
+  upcomingLeaves?: Array<WorkerLeaveItem & { date: string }>;
 }
 
 interface MonthlyReportSummary {
@@ -146,6 +156,14 @@ interface MonthlyReportSummary {
   totalNight: number;
   totalSaturday: number;
   totalOvertime: number;
+  leaveSummary?: {
+    vacationDays: number;
+    vacationHours: number;
+    sickDays: number;
+    sickHours: number;
+    trainingDays: number;
+    trainingHours: number;
+  };
 }
 
 interface DailyReportRow {
@@ -164,6 +182,9 @@ interface DailyReportRow {
   isCallout?: boolean;
   sessionIndex?: number;
   sessionsCount?: number;
+  entryType?: 'shift' | 'vacation' | 'sick' | 'training';
+  isPlannedFuture?: boolean;
+  notes?: string;
 }
 
 interface SlideToConfirmProps {
@@ -1567,6 +1588,65 @@ export function WorkerAppPage() {
               </div>
             )}
 
+            {/* Today's Leave / Training Banner or Upcoming Scheduled Leave Card */}
+            {status.todayLeave && (() => {
+              const tl = status.todayLeave;
+              const label =
+                tl.entryType === 'vacation'
+                  ? `🌴 ${t('worker.leaveVacation')}`
+                  : tl.entryType === 'sick'
+                    ? `🏥 ${t('worker.leaveSick')}`
+                    : `🎓 ${t('worker.leaveTraining')}`;
+              const cardCls =
+                tl.entryType === 'vacation'
+                  ? 'bg-sky-950/60 border-sky-500/40 text-sky-200'
+                  : tl.entryType === 'sick'
+                    ? 'bg-rose-950/60 border-rose-500/40 text-rose-200'
+                    : 'bg-indigo-950/60 border-indigo-500/40 text-indigo-200';
+              return (
+                <div className={`rounded-2xl p-3.5 mb-4 border shadow-md space-y-1 ${cardCls}`}>
+                  <div className="text-xs font-bold flex items-center justify-between gap-2">
+                    <span>{t('worker.todayLeaveBanner', { type: label })}</span>
+                    {tl.hours > 0 && (
+                      <span className="font-mono text-[11px] bg-slate-950/50 px-2 py-0.5 rounded-lg">
+                        {t('worker.leaveCreditedHours', { hours: tl.hours })}
+                      </span>
+                    )}
+                  </div>
+                  {tl.note && <div className="text-[11px] opacity-85">{tl.note}</div>}
+                </div>
+              );
+            })()}
+
+            {!status.todayLeave && status.upcomingLeaves && status.upcomingLeaves.length > 0 && (
+              <div className="rounded-2xl p-3 mb-4 bg-slate-900/80 border border-sky-500/30 text-xs space-y-1.5">
+                <div className="font-bold text-sky-300 flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
+                  <Calendar className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{t('worker.upcomingLeaveTitle')}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {status.upcomingLeaves.slice(0, 4).map((item, idx) => (
+                    <span
+                      key={`${item.date}_${idx}`}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-950 border border-slate-800 text-[11px] text-slate-200 font-mono"
+                    >
+                      <span>
+                        {item.entryType === 'vacation' ? '🌴' : item.entryType === 'sick' ? '🏥' : '🎓'}
+                      </span>
+                      <span>{formatIsoToDisplayDate(item.date)}</span>
+                      <span className="font-sans text-slate-400">
+                        {item.entryType === 'vacation'
+                          ? t('worker.leaveVacation')
+                          : item.entryType === 'sick'
+                            ? t('worker.leaveSick')
+                            : t('worker.leaveTraining')}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Multi-Site Transit Resumed Notification Banner */}
             {transitBanner && (
               <div className="bg-cyan-950/70 border border-cyan-500/40 rounded-2xl p-3.5 mb-4 flex items-start justify-between gap-2 shadow-md">
@@ -1825,6 +1905,30 @@ export function WorkerAppPage() {
               </div>
             )}
 
+            {/* Monthly Leave / Training Breakdown Pills */}
+            {monthlySummary?.leaveSummary &&
+              (monthlySummary.leaveSummary.vacationDays > 0 ||
+                monthlySummary.leaveSummary.sickDays > 0 ||
+                monthlySummary.leaveSummary.trainingDays > 0) && (
+                <div className="flex flex-wrap gap-2 text-[11px]">
+                  {monthlySummary.leaveSummary.vacationDays > 0 && (
+                    <span className="px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 font-bold">
+                      🌴 {t('worker.leaveVacation')}: {monthlySummary.leaveSummary.vacationDays} ({monthlySummary.leaveSummary.vacationHours} {t('admin.hourUnit')})
+                    </span>
+                  )}
+                  {monthlySummary.leaveSummary.sickDays > 0 && (
+                    <span className="px-2.5 py-1 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 font-bold">
+                      🏥 {t('worker.leaveSick')}: {monthlySummary.leaveSummary.sickDays} ({monthlySummary.leaveSummary.sickHours} {t('admin.hourUnit')})
+                    </span>
+                  )}
+                  {monthlySummary.leaveSummary.trainingDays > 0 && (
+                    <span className="px-2.5 py-1 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-indigo-300 font-bold">
+                      🎓 {t('worker.leaveTraining')}: {monthlySummary.leaveSummary.trainingDays} ({monthlySummary.leaveSummary.trainingHours} {t('admin.hourUnit')})
+                    </span>
+                  )}
+                </div>
+              )}
+
             {/* Days list */}
             <div className="bg-slate-900/60 rounded-2xl border border-slate-800 overflow-hidden">
               <div className="px-3.5 py-2.5 bg-slate-800/40 border-b border-slate-800 flex justify-between text-[11px] font-semibold text-slate-400 uppercase">
@@ -1840,12 +1944,23 @@ export function WorkerAppPage() {
                 </div>
               ) : (
                 <div className="divide-y divide-slate-800/60 max-h-60 overflow-y-auto">
-                  {monthlyDays.map((d, idx) => (
+                  {monthlyDays.map((d, idx) => {
+                    const isLeave = isLeaveEntryType(d.entryType);
+                    const rowClass =
+                      d.entryType === 'vacation'
+                        ? 'bg-sky-950/25 border-l-2 border-l-sky-500'
+                        : d.entryType === 'sick'
+                          ? 'bg-rose-950/25 border-l-2 border-l-rose-500'
+                          : d.entryType === 'training'
+                            ? 'bg-indigo-950/25 border-l-2 border-l-indigo-500'
+                            : d.isCallout
+                              ? 'bg-amber-950/20 border-l-2 border-l-amber-500'
+                              : '';
+
+                    return (
                     <div
-                      key={`${d.date}_${d.sessionIndex || idx}`}
-                      className={`px-3.5 py-2.5 flex justify-between items-center text-xs ${
-                        d.isCallout ? 'bg-amber-950/20 border-l-2 border-l-amber-500' : ''
-                      }`}
+                      key={`${d.date}_${d.entryType || 'shift'}_${d.sessionIndex || idx}`}
+                      className={`px-3.5 py-2.5 flex justify-between items-center text-xs ${rowClass}`}
                     >
                       <div className="space-y-1">
                         <span className="font-mono text-slate-300 flex items-center gap-1.5 flex-wrap">
@@ -1853,15 +1968,42 @@ export function WorkerAppPage() {
                             {getDayOfWeek(d.date, i18n.language)}
                           </span>
                           <span>{formatIsoToDisplayDate(d.date)}</span>
-                          {d.firstIn && d.lastOut && (
+                          {!isLeave && d.firstIn && d.lastOut && d.firstIn !== '—' && (
                             <span className="text-[11px] text-slate-400 font-mono">
                               ({d.firstIn}–{d.lastOut})
                             </span>
                           )}
-                          {d.isManual && (
+                          {d.isManual && !isLeave && (
                             <span className="text-amber-400 font-bold" title={t('admin.manualShiftTooltip')}>*</span>
                           )}
+                          {d.isPlannedFuture && (
+                            <span className="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-sans font-semibold">
+                              📅 {t('worker.plannedBadge')}
+                            </span>
+                          )}
                         </span>
+                        {isLeave && (
+                          <div
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold border ${
+                              d.entryType === 'vacation'
+                                ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+                                : d.entryType === 'sick'
+                                  ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                                  : 'bg-indigo-500/15 border-indigo-500/35 text-indigo-300'
+                            }`}
+                          >
+                            <span>
+                              {d.entryType === 'vacation' ? '🌴' : d.entryType === 'sick' ? '🏥' : '🎓'}
+                            </span>
+                            <span>
+                              {d.entryType === 'vacation'
+                                ? t('worker.leaveVacation')
+                                : d.entryType === 'sick'
+                                  ? t('worker.leaveSick')
+                                  : t('worker.leaveTraining')}
+                            </span>
+                          </div>
+                        )}
                         {d.isCallout && (
                           <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">
                             ⚡{' '}
@@ -1887,7 +2029,8 @@ export function WorkerAppPage() {
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>

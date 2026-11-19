@@ -97078,6 +97078,23 @@ function addDays(dateStr, days) {
   const date = new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + days));
   return date.toISOString().slice(0, 10);
 }
+function isLeaveEntryType(entryType) {
+  return entryType === "vacation" || entryType === "sick" || entryType === "training";
+}
+function enumerateDateRange(startDate, endDate, maxDays = 120) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    return [];
+  }
+  if (endDate < startDate) return [];
+  const dates = [];
+  let cur = startDate;
+  for (let i = 0; i < maxDays; i++) {
+    dates.push(cur);
+    if (cur >= endDate) break;
+    cur = addDays(cur, 1);
+  }
+  return dates;
+}
 function formatIsoToDisplayDate(dateStr) {
   if (!dateStr) return "";
   const clean = dateStr.includes("T") ? dateStr.split("T")[0] : dateStr;
@@ -97263,6 +97280,24 @@ function localizeSystemNote(noteText, lang = "he") {
       if (targetLang === "he") return `\u05E7\u05E8\u05D9\u05D0\u05D4 \u05D7\u05D5\u05D6\u05E8\u05EA (\u05DE\u05E9\u05DE\u05E8\u05EA #${shiftNum})`;
       if (targetLang === "ar") return `\u0627\u0633\u062A\u062F\u0639\u0627\u0621 \u0625\u0636\u0627\u0641\u064A (\u0648\u0631\u062F\u064A\u0629 #${shiftNum})`;
       return `Repeat Call-out (Shift #${shiftNum})`;
+    }
+    if (part === "\u041E\u0442\u043F\u0443\u0441\u043A" || part === "\u05D7\u05D5\u05E4\u05E9\u05D4" || part === "Vacation" || part === "\u0625\u062C\u0627\u0632\u0629") {
+      if (targetLang === "ru") return "\u041E\u0442\u043F\u0443\u0441\u043A";
+      if (targetLang === "he") return "\u05D7\u05D5\u05E4\u05E9\u05D4";
+      if (targetLang === "ar") return "\u0625\u062C\u0627\u0632\u0629";
+      return "Vacation";
+    }
+    if (part === "\u0411\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u044B\u0439" || part === "\u05DE\u05D7\u05DC\u05D4" || part === "Sick Leave" || part === "\u0625\u062C\u0627\u0632\u0629 \u0645\u0631\u0636\u064A\u0629") {
+      if (targetLang === "ru") return "\u0411\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u044B\u0439";
+      if (targetLang === "he") return "\u05DE\u05D7\u05DC\u05D4";
+      if (targetLang === "ar") return "\u0625\u062C\u0627\u0632\u0629 \u0645\u0631\u0636\u064A\u0629";
+      return "Sick Leave";
+    }
+    if (part === "\u0414\u0435\u043D\u044C \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F" || part === "\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA" || part === "Training Day" || part === "\u064A\u0648\u0645 \u062A\u062F\u0631\u064A\u0628") {
+      if (targetLang === "ru") return "\u0414\u0435\u043D\u044C \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F";
+      if (targetLang === "he") return "\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA";
+      if (targetLang === "ar") return "\u064A\u0648\u0645 \u062A\u062F\u0631\u064A\u0628";
+      return "Training Day";
     }
     return part;
   });
@@ -98076,14 +98111,17 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
       y -= 18;
     }
     const isEven = i % 2 === 0;
+    const rowBg = r.entryType === "vacation" ? (0, import_pdf_lib.rgb)(0.93, 0.97, 1) : r.entryType === "sick" ? (0, import_pdf_lib.rgb)(1, 0.94, 0.95) : r.entryType === "training" ? (0, import_pdf_lib.rgb)(0.95, 0.94, 1) : r.isCallout ? (0, import_pdf_lib.rgb)(1, 0.98, 0.93) : isEven ? (0, import_pdf_lib.rgb)(0.98, 0.99, 1) : (0, import_pdf_lib.rgb)(1, 1, 1);
+    const rowBorder = r.entryType === "vacation" ? (0, import_pdf_lib.rgb)(0.65, 0.82, 0.96) : r.entryType === "sick" ? (0, import_pdf_lib.rgb)(0.95, 0.72, 0.76) : r.entryType === "training" ? (0, import_pdf_lib.rgb)(0.76, 0.73, 0.96) : r.isCallout ? (0, import_pdf_lib.rgb)(0.95, 0.78, 0.45) : (0, import_pdf_lib.rgb)(0.9, 0.92, 0.95);
+    const hasAccentBorder = Boolean(r.isCallout || r.entryType && r.entryType !== "shift");
     page.drawRectangle({
       x: startX,
       y: y - 4,
       width: totalTableWidth,
       height: rowHeight,
-      color: r.isCallout ? (0, import_pdf_lib.rgb)(1, 0.98, 0.93) : isEven ? (0, import_pdf_lib.rgb)(0.98, 0.99, 1) : (0, import_pdf_lib.rgb)(1, 1, 1),
-      borderColor: r.isCallout ? (0, import_pdf_lib.rgb)(0.95, 0.78, 0.45) : (0, import_pdf_lib.rgb)(0.9, 0.92, 0.95),
-      borderWidth: r.isCallout ? 0.6 : 0.4
+      color: rowBg,
+      borderColor: rowBorder,
+      borderWidth: hasAccentBorder ? 0.6 : 0.4
     });
     for (const rCol of renderCols) {
       let rawVal = "";
@@ -98471,7 +98509,10 @@ var DEFAULT_PAYROLL_CODES = {
   codeOvertime150: "150",
   codeShabbat150: "160",
   codeNight: "170",
-  codeExpenses: "200"
+  codeExpenses: "200",
+  codeVacation: "300",
+  codeSick: "310",
+  codeTraining: "320"
 };
 function escapeCsvCell2(val) {
   if (val === null || val === void 0) return '""';
@@ -98492,6 +98533,12 @@ function aggregateMonthlyPayroll(rows, expensesByEmpId = /* @__PURE__ */ new Map
       shabbatHours: 0,
       nightHours: 0,
       lunchDeductedHours: 0,
+      vacationDays: 0,
+      vacationHours: 0,
+      sickDays: 0,
+      sickHours: 0,
+      trainingDays: 0,
+      trainingHours: 0,
       totalGrossHours: 0,
       totalNetHours: 0
     });
@@ -98509,10 +98556,37 @@ function aggregateMonthlyPayroll(rows, expensesByEmpId = /* @__PURE__ */ new Map
         shabbatHours: 0,
         nightHours: 0,
         lunchDeductedHours: 0,
+        vacationDays: 0,
+        vacationHours: 0,
+        sickDays: 0,
+        sickHours: 0,
+        trainingDays: 0,
+        trainingHours: 0,
         totalGrossHours: 0,
         totalNetHours: 0
       };
       map.set(r.empId, entry);
+    }
+    if (r.entryType === "vacation") {
+      entry.vacationDays += 1;
+      entry.vacationHours += r.netHours || 0;
+      entry.totalGrossHours += r.grossHours || 0;
+      entry.totalNetHours += r.netHours || 0;
+      continue;
+    }
+    if (r.entryType === "sick") {
+      entry.sickDays += 1;
+      entry.sickHours += r.netHours || 0;
+      entry.totalGrossHours += r.grossHours || 0;
+      entry.totalNetHours += r.netHours || 0;
+      continue;
+    }
+    if (r.entryType === "training") {
+      entry.trainingDays += 1;
+      entry.trainingHours += r.netHours || 0;
+      entry.totalGrossHours += r.grossHours || 0;
+      entry.totalNetHours += r.netHours || 0;
+      continue;
     }
     if (r.netHours > 0 || r.grossHours > 0) {
       entry.dates.add(r.date);
@@ -98533,7 +98607,7 @@ function aggregateMonthlyPayroll(rows, expensesByEmpId = /* @__PURE__ */ new Map
   const summaries = [];
   for (const entry of map.values()) {
     const expensesIls = Number((expensesByEmpId.get(entry.empId) || 0).toFixed(2));
-    if (entry.totalNetHours > 0 || entry.totalGrossHours > 0 || expensesIls > 0) {
+    if (entry.totalNetHours > 0 || entry.totalGrossHours > 0 || expensesIls > 0 || entry.vacationDays > 0 || entry.sickDays > 0 || entry.trainingDays > 0) {
       summaries.push({
         empId: entry.empId,
         name: entry.name,
@@ -98544,6 +98618,12 @@ function aggregateMonthlyPayroll(rows, expensesByEmpId = /* @__PURE__ */ new Map
         shabbatHours: Number(entry.shabbatHours.toFixed(2)),
         nightHours: Number(entry.nightHours.toFixed(2)),
         lunchDeductedHours: Number(entry.lunchDeductedHours.toFixed(2)),
+        vacationDays: entry.vacationDays,
+        vacationHours: Number(entry.vacationHours.toFixed(2)),
+        sickDays: entry.sickDays,
+        sickHours: Number(entry.sickHours.toFixed(2)),
+        trainingDays: entry.trainingDays,
+        trainingHours: Number(entry.trainingHours.toFixed(2)),
         totalGrossHours: Number(entry.totalGrossHours.toFixed(2)),
         totalNetHours: Number(entry.totalNetHours.toFixed(2)),
         expensesIls
@@ -98603,6 +98683,9 @@ function generatePayrollExportFile(params) {
           `\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150% (${codes.codeOvertime150})`,
           `\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA 150% (${codes.codeShabbat150})`,
           `\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4 (${codes.codeNight})`,
+          `\u05E9\u05E2\u05D5\u05EA \u05D7\u05D5\u05E4\u05E9\u05D4 (${codes.codeVacation || "300"})`,
+          `\u05E9\u05E2\u05D5\u05EA \u05DE\u05D7\u05DC\u05D4 (${codes.codeSick || "310"})`,
+          `\u05E9\u05E2\u05D5\u05EA \u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA (${codes.codeTraining || "320"})`,
           `\u05D4\u05D7\u05D6\u05E8 \u05D4\u05D5\u05E6\u05D0\u05D5\u05EA/\u05E0\u05E1\u05D9\u05E2\u05D5\u05EA (${codes.codeExpenses})`,
           '\u05E1\u05D4"\u05DB \u05E9\u05E2\u05D5\u05EA \u05E0\u05D8\u05D5'
         ].map(escapeCsvCell2).join(",")
@@ -98620,6 +98703,9 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
           ].map(escapeCsvCell2).join(",")
@@ -98638,6 +98724,9 @@ function generatePayrollExportFile(params) {
           [codes.codeOvertime150, "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150%", s.overtime150Hours],
           [codes.codeShabbat150, "\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA 150%", s.shabbatHours],
           [codes.codeNight, "\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4", s.nightHours],
+          [codes.codeVacation || "300", `\u05D7\u05D5\u05E4\u05E9\u05D4 (${s.vacationDays} \u05D9\u05DE\u05D9\u05DD)`, s.vacationHours],
+          [codes.codeSick || "310", `\u05DE\u05D7\u05DC\u05D4 (${s.sickDays} \u05D9\u05DE\u05D9\u05DD)`, s.sickHours],
+          [codes.codeTraining || "320", `\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA (${s.trainingDays} \u05D9\u05DE\u05D9\u05DD)`, s.trainingHours],
           [codes.codeExpenses, "\u05D4\u05D7\u05D6\u05E8 \u05D4\u05D5\u05E6\u05D0\u05D5\u05EA", s.expensesIls]
         ];
         for (const [code, label, val] of items) {
@@ -98676,6 +98765,9 @@ function generatePayrollExportFile(params) {
           `\u05E1\u05DE\u05DC ${codes.codeOvertime150} (\u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150%)`,
           `\u05E1\u05DE\u05DC ${codes.codeShabbat150} (\u05E9\u05D1\u05EA 150%)`,
           `\u05E1\u05DE\u05DC ${codes.codeNight} (\u05DC\u05D9\u05DC\u05D4)`,
+          `\u05E1\u05DE\u05DC ${codes.codeVacation || "300"} (\u05D7\u05D5\u05E4\u05E9\u05D4)`,
+          `\u05E1\u05DE\u05DC ${codes.codeSick || "310"} (\u05DE\u05D7\u05DC\u05D4)`,
+          `\u05E1\u05DE\u05DC ${codes.codeTraining || "320"} (\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA)`,
           `\u05E1\u05DE\u05DC ${codes.codeExpenses} (\u05D4\u05D5\u05E6\u05D0\u05D5\u05EA \u05E9"\u05D7)`,
           '\u05E1\u05D4"\u05DB \u05E9\u05E2\u05D5\u05EA \u05DC\u05EA\u05E9\u05DC\u05D5\u05DD'
         ].map(escapeCsvCell2).join(",")
@@ -98693,6 +98785,9 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
           ].map(escapeCsvCell2).join(",")
@@ -98726,6 +98821,9 @@ function generatePayrollExportFile(params) {
           "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150%",
           "\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA/\u05D7\u05D2 150%",
           "\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4",
+          "\u05E9\u05E2\u05D5\u05EA \u05D7\u05D5\u05E4\u05E9\u05D4",
+          "\u05E9\u05E2\u05D5\u05EA \u05DE\u05D7\u05DC\u05D4",
+          "\u05E9\u05E2\u05D5\u05EA \u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA",
           "\u05E0\u05D9\u05DB\u05D5\u05D9 \u05D4\u05E4\u05E1\u05E7\u05D4",
           '\u05D4\u05D7\u05D6\u05E8 \u05D4\u05D5\u05E6\u05D0\u05D5\u05EA (\u05E9"\u05D7)',
           '\u05E1\u05D4"\u05DB \u05E9\u05E2\u05D5\u05EA \u05E0\u05D8\u05D5'
@@ -98744,6 +98842,9 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.lunchDeductedHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
@@ -98778,6 +98879,9 @@ function generatePayrollExportFile(params) {
           "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150%",
           "\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA 150%",
           "\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4",
+          "\u05D7\u05D5\u05E4\u05E9\u05D4 (\u05E9\u05E2\u05D5\u05EA)",
+          "\u05DE\u05D7\u05DC\u05D4 (\u05E9\u05E2\u05D5\u05EA)",
+          "\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA (\u05E9\u05E2\u05D5\u05EA)",
           "\u05D4\u05D5\u05E6\u05D0\u05D5\u05EA \u05D5\u05E0\u05E1\u05D9\u05E2\u05D5\u05EA",
           '\u05E1\u05D4"\u05DB \u05E9\u05E2\u05D5\u05EA \u05E0\u05D8\u05D5'
         ].map(escapeCsvCell2).join(",")
@@ -98795,6 +98899,9 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
           ].map(escapeCsvCell2).join(",")
@@ -98828,6 +98935,9 @@ function generatePayrollExportFile(params) {
           `\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150% (${codes.codeOvertime150})`,
           `\u05E9\u05E2\u05D5\u05EA \u05DE\u05E0\u05D5\u05D7\u05D4/\u05E9\u05D1\u05EA (${codes.codeShabbat150})`,
           `\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4 (${codes.codeNight})`,
+          `\u05E9\u05E2\u05D5\u05EA \u05D7\u05D5\u05E4\u05E9\u05D4 (${codes.codeVacation || "300"})`,
+          `\u05E9\u05E2\u05D5\u05EA \u05DE\u05D7\u05DC\u05D4 (${codes.codeSick || "310"})`,
+          `\u05E9\u05E2\u05D5\u05EA \u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA (${codes.codeTraining || "320"})`,
           `\u05D4\u05D7\u05D6\u05E8 \u05D4\u05D5\u05E6\u05D0\u05D5\u05EA (${codes.codeExpenses})`,
           '\u05E1\u05D4"\u05DB \u05E9\u05E2\u05D5\u05EA \u05E0\u05D8\u05D5'
         ].map(escapeCsvCell2).join(",")
@@ -98845,6 +98955,9 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
           ].map(escapeCsvCell2).join(",")
@@ -98870,6 +98983,12 @@ function generatePayrollExportFile(params) {
           "OT_150_HRS",
           "SHABBAT_150_HRS",
           "NIGHT_HRS",
+          "VACATION_DAYS",
+          "VACATION_HRS",
+          "SICK_DAYS",
+          "SICK_HRS",
+          "TRAINING_DAYS",
+          "TRAINING_HRS",
           "BREAK_DEDUCT_HRS",
           "EXPENSES_ILS",
           "TOTAL_NET_HRS"
@@ -98889,6 +99008,12 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationDays,
+            s.vacationHours.toFixed(2),
+            s.sickDays,
+            s.sickHours.toFixed(2),
+            s.trainingDays,
+            s.trainingHours.toFixed(2),
             s.lunchDeductedHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
@@ -98922,6 +99047,9 @@ function generatePayrollExportFile(params) {
           "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA (125%)",
           "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA (150%)",
           "\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA (150%)",
+          "\u05E9\u05E2\u05D5\u05EA \u05D7\u05D5\u05E4\u05E9\u05D4",
+          "\u05E9\u05E2\u05D5\u05EA \u05DE\u05D7\u05DC\u05D4",
+          "\u05E9\u05E2\u05D5\u05EA \u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA",
           '\u05D4\u05D7\u05D6\u05E8 \u05D4\u05D5\u05E6\u05D0\u05D5\u05EA \u05DE\u05D5\u05DB\u05E8\u05D5\u05EA (\u05E9"\u05D7)',
           '\u05E1\u05D4"\u05DB \u05E9\u05E2\u05D5\u05EA \u05E0\u05D8\u05D5'
         ].map(escapeCsvCell2).join(",")
@@ -98938,6 +99066,9 @@ function generatePayrollExportFile(params) {
             s.overtime125Hours.toFixed(2),
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
+            s.vacationHours.toFixed(2),
+            s.sickHours.toFixed(2),
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2),
             s.totalNetHours.toFixed(2)
           ].map(escapeCsvCell2).join(",")
@@ -98972,6 +99103,12 @@ function generatePayrollExportFile(params) {
           "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA 150%",
           "\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA 150%",
           "\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4",
+          "\u05D7\u05D5\u05E4\u05E9\u05D4 (\u05D9\u05DE\u05D9\u05DD)",
+          "\u05D7\u05D5\u05E4\u05E9\u05D4 (\u05E9\u05E2\u05D5\u05EA)",
+          "\u05DE\u05D7\u05DC\u05D4 (\u05D9\u05DE\u05D9\u05DD)",
+          "\u05DE\u05D7\u05DC\u05D4 (\u05E9\u05E2\u05D5\u05EA)",
+          "\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA (\u05D9\u05DE\u05D9\u05DD)",
+          "\u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA (\u05E9\u05E2\u05D5\u05EA)",
           '\u05D4\u05D7\u05D6\u05E8 \u05D4\u05D5\u05E6\u05D0\u05D5\u05EA (\u05E9"\u05D7)'
         ].map(escapeCsvCell2).join(",")
       );
@@ -98989,6 +99126,12 @@ function generatePayrollExportFile(params) {
             s.overtime150Hours.toFixed(2),
             s.shabbatHours.toFixed(2),
             s.nightHours.toFixed(2),
+            s.vacationDays,
+            s.vacationHours.toFixed(2),
+            s.sickDays,
+            s.sickHours.toFixed(2),
+            s.trainingDays,
+            s.trainingHours.toFixed(2),
             s.expensesIls.toFixed(2)
           ].map(escapeCsvCell2).join(",")
         );
@@ -99463,11 +99606,30 @@ clientRouter.delete("/foremen/:id", requireRole("client"), async (req, res) => {
 clientRouter.get("/schedule", async (req, res) => {
   try {
     const clientId = getTargetClientId(req);
-    const schedules = await prisma.schedule.findMany({
-      where: { clientId },
-      include: { employee: { select: { empId: true, name: true } } }
-    });
-    res.json({ success: true, schedules });
+    const isForeman = req.user?.role === "foreman";
+    const foremanFilter = isForeman ? { employee: { foremanId: req.user?.id } } : {};
+    const todayStr = getJerusalemParts(/* @__PURE__ */ new Date()).dateStr;
+    const startDateParam = req.query["startDate"] || addDays(todayStr, -60);
+    const endDateParam = req.query["endDate"] || addDays(todayStr, 365);
+    const [schedules, dateEntries] = await Promise.all([
+      prisma.schedule.findMany({
+        where: { clientId, ...foremanFilter },
+        include: { employee: { select: { id: true, empId: true, name: true } } }
+      }),
+      prisma.scheduleDateEntry.findMany({
+        where: {
+          clientId,
+          ...foremanFilter,
+          date: {
+            gte: startDateParam,
+            lte: endDateParam
+          }
+        },
+        include: { employee: { select: { id: true, empId: true, name: true } } },
+        orderBy: [{ date: "asc" }, { employeeId: "asc" }]
+      })
+    ]);
+    res.json({ success: true, schedules, dateEntries });
   } catch (err) {
     console.error("Get schedule error:", err);
     res.status(500).json({ error: "\u041E\u0448\u0438\u0431\u043A\u0430 \u043F\u043E\u043B\u0443\u0447\u0435\u043D\u0438\u044F \u0440\u0430\u0441\u043F\u0438\u0441\u0430\u043D\u0438\u044F" });
@@ -99476,10 +99638,36 @@ clientRouter.get("/schedule", async (req, res) => {
 clientRouter.post("/schedule", async (req, res) => {
   try {
     const clientId = getTargetClientId(req);
-    const { items, employeeId, dayOfWeek, shiftType } = req.body;
+    const isForeman = req.user?.role === "foreman";
+    const { items, dateOverrides, employeeId, dayOfWeek, shiftType } = req.body;
+    const referencedEmpIds = /* @__PURE__ */ new Set();
+    if (Array.isArray(items)) {
+      for (const it of items) {
+        if (typeof it?.employeeId === "number") referencedEmpIds.add(it.employeeId);
+      }
+    }
+    if (Array.isArray(dateOverrides)) {
+      for (const ov of dateOverrides) {
+        if (typeof ov?.employeeId === "number") referencedEmpIds.add(ov.employeeId);
+      }
+    }
+    if (typeof employeeId === "number") referencedEmpIds.add(employeeId);
+    const allowedEmpIds = /* @__PURE__ */ new Set();
+    if (referencedEmpIds.size > 0) {
+      const emps = await prisma.employee.findMany({
+        where: {
+          id: { in: Array.from(referencedEmpIds) },
+          clientId,
+          ...isForeman ? { foremanId: req.user?.id } : {}
+        },
+        select: { id: true }
+      });
+      for (const e of emps) allowedEmpIds.add(e.id);
+    }
+    let savedWeeklyCount = 0;
     if (Array.isArray(items) && items.length > 0) {
       const validItems = items.filter(
-        (it) => typeof it.employeeId === "number" && typeof it.dayOfWeek === "number" && typeof it.shiftType === "string"
+        (it) => typeof it.employeeId === "number" && allowedEmpIds.has(it.employeeId) && typeof it.dayOfWeek === "number" && typeof it.shiftType === "string" && !isLeaveEntryType(it.shiftType)
       );
       const CHUNK_SIZE = 100;
       for (let i = 0; i < validItems.length; i += CHUNK_SIZE) {
@@ -99504,7 +99692,63 @@ clientRouter.post("/schedule", async (req, res) => {
           )
         );
       }
-      res.json({ success: true, count: validItems.length });
+      savedWeeklyCount = validItems.length;
+    }
+    let savedOverridesCount = 0;
+    if (Array.isArray(dateOverrides) && dateOverrides.length > 0) {
+      const validOverrides = dateOverrides.filter(
+        (ov) => typeof ov?.employeeId === "number" && allowedEmpIds.has(ov.employeeId) && typeof ov?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(ov.date)
+      );
+      const CHUNK_SIZE = 100;
+      for (let i = 0; i < validOverrides.length; i += CHUNK_SIZE) {
+        const chunk = validOverrides.slice(i, i + CHUNK_SIZE);
+        await prisma.$transaction(
+          chunk.map((ov) => {
+            if (ov.remove) {
+              return prisma.scheduleDateEntry.deleteMany({
+                where: {
+                  clientId,
+                  employeeId: ov.employeeId,
+                  date: ov.date
+                }
+              });
+            }
+            const entryType = String(ov.entryType || "off");
+            const defaultHrs = isLeaveEntryType(entryType) ? typeof ov.hours === "number" && ov.hours >= 0 ? ov.hours : 8.4 : 0;
+            return prisma.scheduleDateEntry.upsert({
+              where: {
+                employeeId_date: {
+                  employeeId: ov.employeeId,
+                  date: ov.date
+                }
+              },
+              update: {
+                entryType,
+                hours: defaultHrs,
+                ...ov.note !== void 0 ? { note: ov.note ? String(ov.note).trim() : null } : {},
+                isManual: true
+              },
+              create: {
+                clientId,
+                employeeId: ov.employeeId,
+                date: ov.date,
+                entryType,
+                hours: defaultHrs,
+                note: ov.note ? String(ov.note).trim() : null,
+                isManual: true
+              }
+            });
+          })
+        );
+      }
+      savedOverridesCount = validOverrides.length;
+    }
+    if (Array.isArray(items) || Array.isArray(dateOverrides)) {
+      res.json({ success: true, count: savedWeeklyCount, overridesCount: savedOverridesCount });
+      return;
+    }
+    if (!allowedEmpIds.has(employeeId)) {
+      res.status(404).json({ error: "\u0421\u043E\u0442\u0440\u0443\u0434\u043D\u0438\u043A \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D" });
       return;
     }
     const schedule = await prisma.schedule.upsert({
@@ -99518,6 +99762,193 @@ clientRouter.post("/schedule", async (req, res) => {
   } catch (err) {
     console.error("Save schedule error:", err);
     res.status(500).json({ error: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u0440\u0430\u0441\u043F\u0438\u0441\u0430\u043D\u0438\u044F" });
+  }
+});
+var leavePlanSchema = external_exports.object({
+  employeeIds: external_exports.array(external_exports.number().int().positive()).optional(),
+  empId: external_exports.string().optional(),
+  entryType: external_exports.enum(["vacation", "sick", "training"]),
+  startDate: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  hours: external_exports.coerce.number().min(0).max(24).default(8.4),
+  note: external_exports.string().max(300).optional().nullable(),
+  skipOffDays: external_exports.boolean().default(true)
+});
+clientRouter.post("/leave", async (req, res) => {
+  try {
+    const clientId = getTargetClientId(req);
+    const isForeman = req.user?.role === "foreman";
+    const data = leavePlanSchema.parse(req.body);
+    const endDate = data.endDate || data.startDate;
+    if (endDate < data.startDate) {
+      res.status(400).json({ error: "\u0414\u0430\u0442\u0430 \u043E\u043A\u043E\u043D\u0447\u0430\u043D\u0438\u044F \u043D\u0435 \u043C\u043E\u0436\u0435\u0442 \u0431\u044B\u0442\u044C \u0440\u0430\u043D\u044C\u0448\u0435 \u0434\u0430\u0442\u044B \u043D\u0430\u0447\u0430\u043B\u0430" });
+      return;
+    }
+    const dates = enumerateDateRange(data.startDate, endDate, 90);
+    if (dates.length === 0) {
+      res.status(400).json({ error: "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 \u0434\u0438\u0430\u043F\u0430\u0437\u043E\u043D \u0434\u0430\u0442 (\u043C\u0430\u043A\u0441\u0438\u043C\u0443\u043C 90 \u0434\u043D\u0435\u0439 \u0437\u0430 \u0440\u0430\u0437)" });
+      return;
+    }
+    const empWhere = {
+      clientId,
+      ...isForeman ? { foremanId: req.user?.id } : {}
+    };
+    if (data.employeeIds && data.employeeIds.length > 0) {
+      empWhere.id = { in: data.employeeIds };
+    } else if (data.empId) {
+      empWhere.empId = data.empId;
+    } else {
+      res.status(400).json({ error: "\u041D\u0435 \u0432\u044B\u0431\u0440\u0430\u043D \u043D\u0438 \u043E\u0434\u0438\u043D \u0441\u043E\u0442\u0440\u0443\u0434\u043D\u0438\u043A" });
+      return;
+    }
+    const employees = await prisma.employee.findMany({
+      where: empWhere,
+      include: { schedules: true }
+    });
+    if (employees.length === 0) {
+      res.status(404).json({ error: "\u0421\u043E\u0442\u0440\u0443\u0434\u043D\u0438\u043A\u0438 \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u044B" });
+      return;
+    }
+    const cleanNote = data.note?.trim() || null;
+    const ops = [];
+    const createdDates = [];
+    for (const emp of employees) {
+      const schedByDow = /* @__PURE__ */ new Map();
+      for (const s of emp.schedules) {
+        schedByDow.set(s.dayOfWeek, s.shiftType);
+      }
+      for (const dStr of dates) {
+        if (data.skipOffDays && dates.length > 1) {
+          const [y, m, d] = dStr.split("-").map(Number);
+          const dow = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay();
+          const schedShift = schedByDow.get(dow);
+          const isDayOff = schedShift !== void 0 ? schedShift === "off" : dow === 5 || dow === 6;
+          if (isDayOff) {
+            continue;
+          }
+        }
+        createdDates.push(dStr);
+        ops.push(
+          prisma.scheduleDateEntry.upsert({
+            where: {
+              employeeId_date: {
+                employeeId: emp.id,
+                date: dStr
+              }
+            },
+            update: {
+              entryType: data.entryType,
+              hours: data.hours,
+              note: cleanNote,
+              isManual: true
+            },
+            create: {
+              clientId,
+              employeeId: emp.id,
+              date: dStr,
+              entryType: data.entryType,
+              hours: data.hours,
+              note: cleanNote,
+              isManual: true
+            }
+          })
+        );
+      }
+    }
+    if (ops.length === 0) {
+      res.status(400).json({
+        error: "\u0412 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u043E\u043C \u0434\u0438\u0430\u043F\u0430\u0437\u043E\u043D\u0435 \u043D\u0435\u0442 \u0440\u0430\u0431\u043E\u0447\u0438\u0445 \u0434\u043D\u0435\u0439 \u043F\u043E \u0433\u0440\u0430\u0444\u0438\u043A\u0443 (\u043F\u043E\u043F\u0440\u043E\u0431\u0443\u0439\u0442\u0435 \u0441\u043D\u044F\u0442\u044C \u0433\u0430\u043B\u043E\u0447\u043A\u0443 \xAB\u041F\u0440\u043E\u043F\u0443\u0441\u043A\u0430\u0442\u044C \u0432\u044B\u0445\u043E\u0434\u043D\u044B\u0435\xBB)"
+      });
+      return;
+    }
+    const results = [];
+    const CHUNK_SIZE = 100;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const chunkRes = await prisma.$transaction(ops.slice(i, i + CHUNK_SIZE));
+      results.push(...chunkRes);
+    }
+    res.json({ success: true, count: results.length, entries: results });
+  } catch (err) {
+    if (err instanceof external_exports.ZodError) {
+      res.status(400).json({ error: "\u041F\u0440\u043E\u0432\u0435\u0440\u044C\u0442\u0435 \u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u043E\u0441\u0442\u044C \u0434\u0430\u043D\u043D\u044B\u0445 (\u0442\u0438\u043F, \u0434\u0430\u0442\u044B, \u0447\u0430\u0441\u044B)" });
+      return;
+    }
+    console.error("Create leave error:", err);
+    res.status(500).json({ error: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u0438\u044F \u043E\u0442\u043F\u0443\u0441\u043A\u0430 / \u0431\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u043E\u0433\u043E / \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F" });
+  }
+});
+clientRouter.put("/leave/:id", async (req, res) => {
+  try {
+    const clientId = getTargetClientId(req);
+    const isForeman = req.user?.role === "foreman";
+    const id = parseInt(req.params["id"], 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 ID \u0437\u0430\u043F\u0438\u0441\u0438" });
+      return;
+    }
+    const existing = await prisma.scheduleDateEntry.findFirst({
+      where: {
+        id,
+        clientId,
+        ...isForeman ? { employee: { foremanId: req.user?.id } } : {}
+      }
+    });
+    if (!existing) {
+      res.status(404).json({ error: "\u0417\u0430\u043F\u0438\u0441\u044C \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430" });
+      return;
+    }
+    const updateSchema = external_exports.object({
+      entryType: external_exports.enum(["vacation", "sick", "training"]).optional(),
+      date: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      hours: external_exports.coerce.number().min(0).max(24).optional(),
+      note: external_exports.string().max(300).optional().nullable()
+    });
+    const parsed = updateSchema.parse(req.body);
+    const updated = await prisma.scheduleDateEntry.update({
+      where: { id },
+      data: {
+        ...parsed.entryType !== void 0 ? { entryType: parsed.entryType } : {},
+        ...parsed.date !== void 0 ? { date: parsed.date } : {},
+        ...parsed.hours !== void 0 ? { hours: parsed.hours } : {},
+        ...parsed.note !== void 0 ? { note: parsed.note?.trim() || null } : {},
+        isManual: true
+      }
+    });
+    res.json({ success: true, entry: updated });
+  } catch (err) {
+    if (err instanceof external_exports.ZodError) {
+      res.status(400).json({ error: "\u041D\u0435\u0432\u0435\u0440\u043D\u044B\u0435 \u0434\u0430\u043D\u043D\u044B\u0435 \u0434\u043B\u044F \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F" });
+      return;
+    }
+    console.error("Update leave error:", err);
+    res.status(500).json({ error: "\u041E\u0448\u0438\u0431\u043A\u0430 \u043E\u0431\u043D\u043E\u0432\u043B\u0435\u043D\u0438\u044F \u0437\u0430\u043F\u0438\u0441\u0438" });
+  }
+});
+clientRouter.delete("/leave/:id", async (req, res) => {
+  try {
+    const clientId = getTargetClientId(req);
+    const isForeman = req.user?.role === "foreman";
+    const id = parseInt(req.params["id"], 10);
+    if (isNaN(id)) {
+      res.status(400).json({ error: "\u041D\u0435\u043A\u043E\u0440\u0440\u0435\u043A\u0442\u043D\u044B\u0439 ID \u0437\u0430\u043F\u0438\u0441\u0438" });
+      return;
+    }
+    const existing = await prisma.scheduleDateEntry.findFirst({
+      where: {
+        id,
+        clientId,
+        ...isForeman ? { employee: { foremanId: req.user?.id } } : {}
+      }
+    });
+    if (!existing) {
+      res.status(404).json({ error: "\u0417\u0430\u043F\u0438\u0441\u044C \u043D\u0435 \u043D\u0430\u0439\u0434\u0435\u043D\u0430" });
+      return;
+    }
+    await prisma.scheduleDateEntry.delete({ where: { id } });
+    res.json({ success: true });
+  } catch (err) {
+    console.error("Delete leave error:", err);
+    res.status(500).json({ error: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0443\u0434\u0430\u043B\u0435\u043D\u0438\u044F \u0437\u0430\u043F\u0438\u0441\u0438" });
   }
 });
 clientRouter.get("/settings", async (req, res) => {
@@ -99631,7 +100062,9 @@ clientRouter.get("/logs/recent", async (req, res) => {
           orderBy: { dateTime: "desc" }
         })
       ]);
-      const todayRows = reportResult.rows.filter((r) => r.date === todayStr);
+      const todayRows = reportResult.rows.filter(
+        (r) => r.date === todayStr && (!r.entryType || r.entryType === "shift")
+      );
       let totalCompletedHours = 0;
       for (const r of todayRows) {
         totalCompletedHours += r.netHours;
@@ -99877,9 +100310,14 @@ clientRouter.put("/logs/manual", async (req, res) => {
 clientRouter.delete("/logs/manual", async (req, res) => {
   try {
     const clientId = getTargetClientId(req);
-    const { logIds, empId, date } = req.body || {};
+    const { logIds, empId, date, leaveId } = req.body || {};
     let deletedCount = 0;
-    if (Array.isArray(logIds) && logIds.length > 0) {
+    if (typeof leaveId === "number" && leaveId > 0) {
+      const result = await prisma.scheduleDateEntry.deleteMany({
+        where: { id: leaveId, clientId }
+      });
+      deletedCount = result.count;
+    } else if (Array.isArray(logIds) && logIds.length > 0) {
       const result = await prisma.timeLog.deleteMany({
         where: { id: { in: logIds }, clientId }
       });
@@ -99944,9 +100382,22 @@ async function computeClientReportRows(clientId, startDateInput, endDateInput, f
             lte: endDateStr
           }
         }
+      },
+      dateScheduleEntries: {
+        where: {
+          date: {
+            gte: startDateStr,
+            lte: endDateStr
+          },
+          entryType: {
+            in: ["vacation", "sick", "training"]
+          }
+        },
+        orderBy: { date: "asc" }
       }
     }
   });
+  const todayJerusalemStr = getJerusalemParts(/* @__PURE__ */ new Date()).dateStr;
   const reportRows = [];
   for (const emp of employees) {
     const sessions = [];
@@ -100072,9 +100523,41 @@ async function computeClientReportRows(clientId, startDateInput, endDateInput, f
           logIds: s.allLogIds,
           sessionsCount: sortedDaySessions.length,
           sessionIndex: sc.sessionIndex,
-          isCallout: sc.isCallout
+          isCallout: sc.isCallout,
+          entryType: "shift"
         });
       }
+    }
+    for (const leave of emp.dateScheduleEntries || []) {
+      const baseLabel = leave.entryType === "vacation" ? "\u041E\u0442\u043F\u0443\u0441\u043A" : leave.entryType === "sick" ? "\u0411\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u044B\u0439" : "\u0414\u0435\u043D\u044C \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F";
+      const customNote = (leave.note || "").trim();
+      const noteParts = [baseLabel];
+      if (customNote) noteParts.push(customNote);
+      const creditedHours = Math.round((leave.hours || 0) * 100) / 100;
+      reportRows.push({
+        empId: emp.empId,
+        name: emp.name,
+        date: leave.date,
+        dayOfWeek: getDayOfWeek(leave.date, "he"),
+        firstIn: "\u2014",
+        lastOut: "\u2014",
+        grossHours: creditedHours,
+        lunchDeducted: 0,
+        netHours: creditedHours,
+        nightHours: 0,
+        saturdayHours: 0,
+        overtimeHours: 0,
+        overtime125Hours: 0,
+        overtime150Hours: 0,
+        notes: noteParts.join(" \u2022 "),
+        isManual: true,
+        entryType: leave.entryType,
+        leaveId: leave.id,
+        isPlannedFuture: leave.date > todayJerusalemStr,
+        sessionsCount: 1,
+        sessionIndex: 1,
+        isCallout: false
+      });
     }
   }
   reportRows.sort(
@@ -101329,7 +101812,7 @@ async function computeWorkerMonthData(empId, month, shiftsConfig, autoDeductLunc
   const monthEndStr = `${month}-${String(daysInMonth).padStart(2, "0")}`;
   const qStart = jerusalemDateTimeToDate(monthStartStr, "00:00");
   const qEnd = jerusalemDateTimeToDate(addDays(monthEndStr, 1), "23:59");
-  const [logs, dailyNotes] = await Promise.all([
+  const [logs, dailyNotes, leaveEntries] = await Promise.all([
     prisma.timeLog.findMany({
       where: {
         empId,
@@ -101343,6 +101826,14 @@ async function computeWorkerMonthData(empId, month, shiftsConfig, autoDeductLunc
         date: { gte: monthStartStr, lte: monthEndStr }
       },
       orderBy: { id: "asc" }
+    }),
+    prisma.scheduleDateEntry.findMany({
+      where: {
+        employee: { empId },
+        date: { gte: monthStartStr, lte: monthEndStr },
+        entryType: { in: ["vacation", "sick", "training"] }
+      },
+      orderBy: { date: "asc" }
     })
   ]);
   const notesByDateList = {};
@@ -101449,10 +101940,57 @@ async function computeWorkerMonthData(empId, month, shiftsConfig, autoDeductLunc
         notes: rowNotesList.join(" \u2022 "),
         sessionsCount: sc.sessionsCount,
         sessionIndex: sc.sessionIndex,
-        isCallout: sc.isCallout
+        isCallout: sc.isCallout,
+        entryType: "shift"
       });
     }
   }
+  let vacationDays = 0;
+  let vacationHours = 0;
+  let sickDays = 0;
+  let sickHours = 0;
+  let trainingDays = 0;
+  let trainingHours = 0;
+  const todayStr = getJerusalemParts(/* @__PURE__ */ new Date()).dateStr;
+  for (const leave of leaveEntries) {
+    const creditedHours = Math.round((leave.hours || 0) * 100) / 100;
+    totalNet += creditedHours;
+    if (leave.entryType === "vacation") {
+      vacationDays += 1;
+      vacationHours += creditedHours;
+    } else if (leave.entryType === "sick") {
+      sickDays += 1;
+      sickHours += creditedHours;
+    } else if (leave.entryType === "training") {
+      trainingDays += 1;
+      trainingHours += creditedHours;
+    }
+    const baseLabel = leave.entryType === "vacation" ? "\u041E\u0442\u043F\u0443\u0441\u043A" : leave.entryType === "sick" ? "\u0411\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u044B\u0439" : "\u0414\u0435\u043D\u044C \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F";
+    const noteParts = [baseLabel];
+    if (leave.note?.trim()) noteParts.push(leave.note.trim());
+    days.push({
+      date: leave.date,
+      dayOfWeek: getDayOfWeek(leave.date, "he"),
+      firstIn: "\u2014",
+      lastOut: "\u2014",
+      grossHours: creditedHours,
+      lunchDeducted: 0,
+      netHours: creditedHours,
+      nightHours: 0,
+      saturdayHours: 0,
+      overtimeHours: 0,
+      overtime125Hours: 0,
+      overtime150Hours: 0,
+      isManual: true,
+      notes: noteParts.join(" \u2022 "),
+      sessionsCount: 1,
+      sessionIndex: 1,
+      isCallout: false,
+      entryType: leave.entryType,
+      isPlannedFuture: leave.date > todayStr
+    });
+  }
+  days.sort((a, b) => a.date.localeCompare(b.date) || (a.sessionIndex || 1) - (b.sessionIndex || 1));
   return {
     totalNet: Math.round(totalNet * 100) / 100,
     totalNight: Math.round(totalNight * 100) / 100,
@@ -101460,12 +101998,22 @@ async function computeWorkerMonthData(empId, month, shiftsConfig, autoDeductLunc
     totalOvertime: Math.round(totalOt * 100) / 100,
     totalOvertime125: Math.round(totalOt125 * 100) / 100,
     totalOvertime150: Math.round(totalOt150 * 100) / 100,
+    leaveSummary: {
+      vacationDays,
+      vacationHours: Math.round(vacationHours * 100) / 100,
+      sickDays,
+      sickHours: Math.round(sickHours * 100) / 100,
+      trainingDays,
+      trainingHours: Math.round(trainingHours * 100) / 100
+    },
     days
   };
 }
 workerRouter.get("/profile/:empId", async (req, res) => {
   try {
     const empId = req.params["empId"];
+    const todayStr = getJerusalemParts(/* @__PURE__ */ new Date()).dateStr;
+    const upcomingEndStr = addDays(todayStr, 30);
     const employee = await prisma.employee.findUnique({
       where: { empId },
       include: {
@@ -101479,6 +102027,15 @@ workerRouter.get("/profile/:empId", async (req, res) => {
           }
         },
         schedules: true,
+        dateScheduleEntries: {
+          where: {
+            date: {
+              gte: addDays(todayStr, -1),
+              lte: upcomingEndStr
+            }
+          },
+          orderBy: { date: "asc" }
+        },
         sites: {
           include: { site: true }
         },
@@ -101512,8 +102069,10 @@ workerRouter.get("/profile/:empId", async (req, res) => {
     const effectiveShifts = employee.shifts || employee.client.defaultShifts;
     if (employee.autoCloseShift && isOnShift && activeClockInTime) {
       const inParts = getJerusalemParts(activeClockInTime);
+      const dateOverride = (employee.dateScheduleEntries || []).find((e) => e.date === inParts.dateStr);
       const daySchedule = employee.schedules.find((s) => s.dayOfWeek === inParts.dayOfWeek);
-      const rawShiftType = daySchedule?.shiftType && daySchedule.shiftType !== "off" ? daySchedule.shiftType : "morning";
+      const effectiveDayShift = dateOverride?.entryType ?? daySchedule?.shiftType;
+      const rawShiftType = effectiveDayShift && effectiveDayShift !== "off" && !isLeaveEntryType(effectiveDayShift) ? effectiveDayShift : "morning";
       let resolvedShiftType = rawShiftType;
       const inMinutes = inParts.hour * 60 + inParts.minute;
       if (rawShiftType === "morning_evening") {
@@ -101526,7 +102085,8 @@ workerRouter.get("/profile/:empId", async (req, res) => {
         resolvedShiftType = "evening";
       }
       scheduledShiftType = resolvedShiftType;
-      const shiftWindow = effectiveShifts?.[resolvedShiftType] || { start: "08:00", end: "17:00" };
+      const shiftCandidate = effectiveShifts?.[resolvedShiftType];
+      const shiftWindow = shiftCandidate && typeof shiftCandidate.end === "string" ? shiftCandidate : { start: "08:00", end: "17:00" };
       const scheduledEndDate = getScheduledShiftEndTime(activeClockInTime, shiftWindow.end);
       scheduledEndTimeStr = scheduledEndDate.toISOString();
       const now = /* @__PURE__ */ new Date();
@@ -101621,6 +102181,21 @@ workerRouter.get("/profile/:empId", async (req, res) => {
         console.error("Worker globalMonthlyStatus error:", gErr);
       }
     }
+    const upcomingEntries = employee.dateScheduleEntries || [];
+    const todayEntry = upcomingEntries.find((e) => e.date === todayStr) || null;
+    const todayLeave = todayEntry && (todayEntry.entryType === "vacation" || todayEntry.entryType === "sick" || todayEntry.entryType === "training") ? {
+      entryType: todayEntry.entryType,
+      hours: todayEntry.hours,
+      note: todayEntry.note ?? null
+    } : null;
+    const upcomingLeaves = upcomingEntries.filter(
+      (e) => e.date >= todayStr && (e.entryType === "vacation" || e.entryType === "sick" || e.entryType === "training")
+    ).map((e) => ({
+      date: e.date,
+      entryType: e.entryType,
+      hours: e.hours,
+      note: e.note ?? null
+    }));
     res.json({
       success: true,
       employee: {
@@ -101639,7 +102214,8 @@ workerRouter.get("/profile/:empId", async (req, res) => {
         globalMonthlyStatus,
         geofence: employee.geofence,
         sites: sitesList,
-        shifts: effectiveShifts
+        shifts: effectiveShifts,
+        schedules: employee.schedules
       },
       status: {
         isOnShift,
@@ -101650,7 +102226,9 @@ workerRouter.get("/profile/:empId", async (req, res) => {
         scheduledShiftType,
         autoClosedDueToShiftEnd,
         autoClosedDueToStrictGps,
-        lastExitedSiteName
+        lastExitedSiteName,
+        todayLeave,
+        upcomingLeaves
       }
     });
   } catch (err) {
@@ -102189,7 +102767,8 @@ workerRouter.get("/report/:empId", async (req, res) => {
         totalSaturday: monthData.totalSaturday,
         totalOvertime: monthData.totalOvertime,
         totalOvertime125: monthData.totalOvertime125,
-        totalOvertime150: monthData.totalOvertime150
+        totalOvertime150: monthData.totalOvertime150,
+        leaveSummary: monthData.leaveSummary
       },
       globalMonthlyStatus,
       days: monthData.days
@@ -102238,7 +102817,8 @@ workerRouter.get("/report/:empId/pdf", async (req, res) => {
       notes: d.notes || "",
       sessionsCount: d.sessionsCount,
       sessionIndex: d.sessionIndex,
-      isCallout: d.isCallout
+      isCallout: d.isCallout,
+      entryType: d.entryType
     }));
     const pdfBytes = await generatePdfReport(
       rows,
@@ -102295,7 +102875,8 @@ workerRouter.get("/report/:empId/csv", async (req, res) => {
       notes: d.notes || "",
       sessionsCount: d.sessionsCount,
       sessionIndex: d.sessionIndex,
-      isCallout: d.isCallout
+      isCallout: d.isCallout,
+      entryType: d.entryType
     }));
     const csvData = generateCsvReport(rows, employee.client.name, lang);
     res.setHeader("Content-Type", "text/csv; charset=utf-8");

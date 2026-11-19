@@ -14,7 +14,13 @@ import {
   ChevronRight,
   Send,
   RotateCcw,
+  Palmtree,
+  Edit2,
+  Trash2,
+  CalendarPlus,
 } from 'lucide-react';
+import { addDays, formatIsoToDisplayDate, getDayOfWeek, getJerusalemParts, isLeaveEntryType } from '@timetracker/shared';
+import { LeaveEntryModal, EditingLeaveEntry } from '../../components/LeaveEntryModal';
 
 interface ShiftMeta {
   key: string;
@@ -30,9 +36,28 @@ export function ClientScheduleTab() {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
   const [scheduleMatrix, setScheduleMatrix] = useState<Record<string, string>>({});
+  const [pendingDateOverrides, setPendingDateOverrides] = useState<
+    Record<
+      string,
+      {
+        employeeId: number;
+        date: string;
+        entryType: string;
+        hours?: number;
+        note?: string | null;
+        remove?: boolean;
+      }
+    >
+  >({});
+  const [weekOnlyEditMode, setWeekOnlyEditMode] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [weekOffset, setWeekOffset] = useState<number>(0);
   const [copiedEmpId, setCopiedEmpId] = useState<number | null>(null);
+
+  // Leave Planning Modal state
+  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [editingLeave, setEditingLeave] = useState<EditingLeaveEntry | null>(null);
+  const [leaveFilterType, setLeaveFilterType] = useState<'all' | 'vacation' | 'sick' | 'training'>('all');
 
   // Print Modals
   const [printingEmployee, setPrintingEmployee] = useState<any | null>(null);
@@ -46,7 +71,7 @@ export function ClientScheduleTab() {
 
   const { data: schedData, isLoading: isSchedLoading } = useQuery({
     queryKey: ['client-schedule'],
-    queryFn: () => apiRequest<{ schedules: any[] }>('/api/client/schedule'),
+    queryFn: () => apiRequest<{ schedules: any[]; dateEntries?: any[] }>('/api/client/schedule'),
   });
 
   const { data: settingsData } = useQuery({
@@ -104,14 +129,11 @@ export function ClientScheduleTab() {
 
   const companyName = clientSettings?.name || 'Company';
 
-  // Calculate Sunday of the selected week
-  const weekSunday = useMemo(() => {
-    const now = new Date();
-    const day = now.getDay(); // 0 = Sunday
-    const sun = new Date(now);
-    sun.setDate(now.getDate() - day + weekOffset * 7);
-    sun.setHours(0, 0, 0, 0);
-    return sun;
+  // Calculate Sunday of the selected week (in Asia/Jerusalem calendar)
+  const weekSundayIso = useMemo(() => {
+    const nowParts = getJerusalemParts(new Date());
+    const currentSunday = addDays(nowParts.dateStr, -nowParts.dayOfWeek);
+    return addDays(currentSunday, weekOffset * 7);
   }, [weekOffset]);
 
   const daysOfWeek = useMemo(() => {
@@ -124,25 +146,31 @@ export function ClientScheduleTab() {
       { day: 5, label: t('admin.dayFri') },
       { day: 6, label: t('admin.daySat') },
     ].map((d) => {
-      const dayDate = new Date(weekSunday);
-      dayDate.setDate(weekSunday.getDate() + d.day);
-      const dd = String(dayDate.getDate()).padStart(2, '0');
-      const mm = String(dayDate.getMonth() + 1).padStart(2, '0');
-      const yyyy = dayDate.getFullYear();
+      const isoDate = addDays(weekSundayIso, d.day);
+      const [yyyy = '2026', mm = '01', dd = '01'] = isoDate.split('-');
       return {
         ...d,
+        isoDate,
         dateFormatted: `${dd}.${mm}`,
         fullDateFormatted: `${dd}/${mm}/${yyyy}`,
-        rawDate: dayDate,
+        year: yyyy,
       };
     });
-  }, [weekSunday, t]);
+  }, [weekSundayIso, t]);
 
   const weekRangeTitle = useMemo(() => {
     const firstDay = daysOfWeek[0]!.dateFormatted;
-    const lastDay = `${daysOfWeek[6]!.dateFormatted}.${daysOfWeek[6]!.rawDate.getFullYear()}`;
+    const lastDay = `${daysOfWeek[6]!.dateFormatted}.${daysOfWeek[6]!.year}`;
     return `${firstDay} — ${lastDay}`;
   }, [daysOfWeek]);
+
+  const serverDateEntriesMap = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const entry of schedData?.dateEntries || []) {
+      map[`${entry.employeeId}_${entry.date}`] = entry;
+    }
+    return map;
+  }, [schedData]);
 
   useEffect(() => {
     if (schedData?.schedules) {
@@ -153,6 +181,46 @@ export function ClientScheduleTab() {
       setScheduleMatrix(map);
     }
   }, [schedData]);
+
+  // Resolve effective cell (date override / leave takes precedence over recurring weekly schedule)
+  const getEffectiveCell = (employeeId: number, dayOfWeek: number, isoDate: string) => {
+    const key = `${employeeId}_${isoDate}`;
+    const pending = pendingDateOverrides[key];
+    if (pending) {
+      if (pending.remove) {
+        return {
+          shiftKey: scheduleMatrix[`${employeeId}_${dayOfWeek}`] || 'morning',
+          isDateOverride: false,
+          hours: 0,
+          note: null as string | null,
+        };
+      }
+      return {
+        shiftKey: pending.entryType,
+        isDateOverride: true,
+        hours: pending.hours ?? 0,
+        note: pending.note ?? null,
+      };
+    }
+
+    const serverEntry = serverDateEntriesMap[key];
+    if (serverEntry) {
+      return {
+        shiftKey: serverEntry.entryType as string,
+        isDateOverride: true,
+        hours: serverEntry.hours ?? 0,
+        note: serverEntry.note ?? null,
+        entryId: serverEntry.id as number,
+      };
+    }
+
+    return {
+      shiftKey: scheduleMatrix[`${employeeId}_${dayOfWeek}`] || 'morning',
+      isDateOverride: false,
+      hours: 0,
+      note: null as string | null,
+    };
+  };
 
   // Helper: Shift Details
   const getShiftDetails = (shiftKey: string): ShiftMeta => {
@@ -231,6 +299,36 @@ export function ClientScheduleTab() {
           isOff: true,
           isDouble: false,
         };
+      case 'vacation':
+        return {
+          key: 'vacation',
+          label: t('admin.shiftVacation'),
+          emoji: '🌴',
+          hours: t('admin.shiftVacation'),
+          badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/45 font-bold',
+          isOff: true,
+          isDouble: false,
+        };
+      case 'sick':
+        return {
+          key: 'sick',
+          label: t('admin.shiftSick'),
+          emoji: '🏥',
+          hours: t('admin.shiftSick'),
+          badgeClass: 'bg-rose-500/20 text-rose-300 border-rose-500/45 font-bold',
+          isOff: true,
+          isDouble: false,
+        };
+      case 'training':
+        return {
+          key: 'training',
+          label: t('admin.shiftTraining'),
+          emoji: '🎓',
+          hours: t('admin.shiftTraining'),
+          badgeClass: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/45 font-bold',
+          isOff: false,
+          isDouble: false,
+        };
       case 'morning':
       default:
         return {
@@ -265,10 +363,13 @@ export function ClientScheduleTab() {
 
     for (let i = 0; i < 7; i++) {
       const dInfo = daysOfWeek[i]!;
-      const shiftKey = scheduleMatrix[`${emp.id}_${i}`] || 'morning';
-      const shift = getShiftDetails(shiftKey);
+      const cell = getEffectiveCell(emp.id, i, dInfo.isoDate);
+      const shift = getShiftDetails(cell.shiftKey);
 
-      if (shift.isOff) {
+      if (isLeaveEntryType(cell.shiftKey)) {
+        const hrsTag = cell.hours > 0 ? ` (${cell.hours}h)` : '';
+        text += `• ${dayNames[i]} (${dInfo.dateFormatted}): ${shift.emoji} ${shift.label}${hrsTag}\n`;
+      } else if (shift.isOff) {
         text += `• ${dayNames[i]} (${dInfo.dateFormatted}): ${shift.emoji} ${shift.label}\n`;
       } else {
         text += `• ${dayNames[i]} (${dInfo.dateFormatted}): ${shift.emoji} ${shift.label} (${shift.hours})\n`;
@@ -295,7 +396,7 @@ export function ClientScheduleTab() {
     window.open(url, '_blank');
   };
 
-  // Save Schedule Mutation (Single Batch Request for 400+ workers scale)
+  // Save Schedule Mutation (Weekly matrix + Date-specific overrides)
   const saveMutation = useMutation({
     mutationFn: async () => {
       const items: Array<{ employeeId: number; dayOfWeek: number; shiftType: string }> = [];
@@ -303,18 +404,20 @@ export function ClientScheduleTab() {
         const [empIdStr, dayOfWeekStr] = key.split('_');
         const employeeId = parseInt(empIdStr || '0', 10);
         const dayOfWeek = parseInt(dayOfWeekStr || '0', 10);
-        if (employeeId) {
+        if (employeeId && !isLeaveEntryType(shiftType)) {
           items.push({ employeeId, dayOfWeek, shiftType });
         }
       }
-      if (items.length > 0) {
+      const dateOverrides = Object.values(pendingDateOverrides);
+      if (items.length > 0 || dateOverrides.length > 0) {
         await apiRequest('/api/client/schedule', {
           method: 'POST',
-          body: JSON.stringify({ items }),
+          body: JSON.stringify({ items, dateOverrides }),
         });
       }
     },
     onSuccess: () => {
+      setPendingDateOverrides({});
       queryClient.invalidateQueries({ queryKey: ['client-schedule'] });
       queryClient.invalidateQueries({ queryKey: ['client-employees'] });
       queryClient.invalidateQueries({ queryKey: ['client-hours'] });
@@ -323,10 +426,59 @@ export function ClientScheduleTab() {
     },
   });
 
+  const deleteLeaveMutation = useMutation({
+    mutationFn: (id: number) => apiRequest(`/api/client/leave/${id}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['client-schedule'] });
+      queryClient.invalidateQueries({ queryKey: ['client-hours'] });
+      queryClient.invalidateQueries({ queryKey: ['client-employees'] });
+    },
+  });
+
   const employees = empData?.employees || [];
   const isLoading = isEmpLoading || isSchedLoading;
 
-  const handleShiftChange = (employeeId: number, dayOfWeek: number, shiftType: string) => {
+  const handleCellChange = (
+    employeeId: number,
+    dayOfWeek: number,
+    isoDate: string,
+    shiftType: string
+  ) => {
+    const dateKey = `${employeeId}_${isoDate}`;
+    const existingServer = serverDateEntriesMap[dateKey];
+    const existingPending = pendingDateOverrides[dateKey];
+    const isCurrentlyDateOverride = Boolean((existingServer && !existingPending?.remove) || (existingPending && !existingPending.remove));
+
+    if (shiftType === '__reset__') {
+      if (existingServer) {
+        setPendingDateOverrides((prev) => ({
+          ...prev,
+          [dateKey]: { employeeId, date: isoDate, entryType: 'off', remove: true },
+        }));
+      } else {
+        setPendingDateOverrides((prev) => {
+          const copy = { ...prev };
+          delete copy[dateKey];
+          return copy;
+        });
+      }
+      return;
+    }
+
+    // Leave types ALWAYS attach to the exact calendar date (never overwrite weekly recurring template)
+    if (isLeaveEntryType(shiftType) || weekOnlyEditMode || isCurrentlyDateOverride) {
+      setPendingDateOverrides((prev) => ({
+        ...prev,
+        [dateKey]: {
+          employeeId,
+          date: isoDate,
+          entryType: shiftType,
+          hours: isLeaveEntryType(shiftType) ? 8.4 : 0,
+        },
+      }));
+      return;
+    }
+
     setScheduleMatrix((prev) => ({
       ...prev,
       [`${employeeId}_${dayOfWeek}`]: shiftType,
@@ -631,6 +783,36 @@ export function ClientScheduleTab() {
             )}
           </div>
 
+          {/* Week-only Override Toggle */}
+          <label
+            className={`px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 border cursor-pointer transition ${
+              weekOnlyEditMode
+                ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={weekOnlyEditMode}
+              onChange={(e) => setWeekOnlyEditMode(e.target.checked)}
+              className="rounded border-slate-700 bg-slate-950 text-sky-500 focus:ring-sky-500"
+            />
+            <span>{t('admin.leaveThisWeekOnlyLabel')}</span>
+          </label>
+
+          {/* Plan / Add Vacation, Sick, Training Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setEditingLeave(null);
+              setIsLeaveModalOpen(true);
+            }}
+            className="px-3.5 py-2 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-sky-500/40 shadow-sm"
+          >
+            <CalendarPlus className="w-3.5 h-3.5 text-sky-400" />
+            <span>{t('admin.planLeaveBtn')}</span>
+          </button>
+
           {/* Print Team Matrix */}
           <button
             type="button"
@@ -697,14 +879,16 @@ export function ClientScheduleTab() {
                       <span className="block text-[11px] font-mono text-slate-400">{emp.empId}</span>
                     </td>
                     {daysOfWeek.map((d) => {
-                      const val = scheduleMatrix[`${emp.id}_${d.day}`] || 'morning';
-                      const details = getShiftDetails(val);
+                      const cell = getEffectiveCell(emp.id, d.day, d.isoDate);
+                      const details = getShiftDetails(cell.shiftKey);
                       return (
-                        <td key={d.day} className="p-1.5 sm:p-2 text-center">
+                        <td key={d.day} className="p-1.5 sm:p-2 text-center align-top">
                           <select
-                            value={val}
-                            onChange={(e) => handleShiftChange(emp.id, d.day, e.target.value)}
-                            className={`w-full px-1.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer text-ellipsis overflow-hidden ${details.badgeClass}`}
+                            value={cell.shiftKey}
+                            onChange={(e) => handleCellChange(emp.id, d.day, d.isoDate, e.target.value)}
+                            className={`w-full px-1.5 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer text-ellipsis overflow-hidden ${details.badgeClass} ${
+                              cell.isDateOverride ? 'ring-1 ring-sky-400/50' : ''
+                            }`}
                           >
                             <option value="morning" className="bg-slate-900 text-white">
                               🌅 {t('admin.shiftMorning')} ({shiftsConfig.morning.start}–{shiftsConfig.morning.end})
@@ -730,7 +914,29 @@ export function ClientScheduleTab() {
                             <option value="off" className="bg-slate-900 text-slate-400">
                               ⛔ {t('admin.shiftOff')}
                             </option>
+                            <option value="vacation" className="bg-slate-900 text-sky-300 font-bold">
+                              🌴 {t('admin.shiftVacation')}
+                            </option>
+                            <option value="sick" className="bg-slate-900 text-rose-300 font-bold">
+                              🏥 {t('admin.shiftSick')}
+                            </option>
+                            <option value="training" className="bg-slate-900 text-indigo-300 font-bold">
+                              🎓 {t('admin.shiftTraining')}
+                            </option>
+                            {cell.isDateOverride && (
+                              <option value="__reset__" className="bg-slate-950 text-slate-400">
+                                ↺ {t('admin.leaveClearDateOverride')}
+                              </option>
+                            )}
                           </select>
+                          {cell.isDateOverride && (
+                            <div className="mt-1 flex items-center justify-center gap-1 text-[10px] font-mono text-sky-400/90">
+                              <span>📅 {d.dateFormatted}</span>
+                              {isLeaveEntryType(cell.shiftKey) && cell.hours > 0 && (
+                                <span className="text-slate-400">({cell.hours}h)</span>
+                              )}
+                            </div>
+                          )}
                         </td>
                       );
                     })}
@@ -778,6 +984,142 @@ export function ClientScheduleTab() {
           </div>
         </div>
       )}
+
+      {/* Planned & Manual Leave / Training Entries List */}
+      {(() => {
+        const allLeaveEntries = (schedData?.dateEntries || []).filter((e: any) =>
+          isLeaveEntryType(e.entryType)
+        );
+        const filteredLeaves =
+          leaveFilterType === 'all'
+            ? allLeaveEntries
+            : allLeaveEntries.filter((e: any) => e.entryType === leaveFilterType);
+
+        return (
+          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <Palmtree className="w-4 h-4 text-sky-400 shrink-0" />
+                <h3 className="text-sm font-bold text-white">{t('admin.leavePlannedListTitle')}</h3>
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 text-[11px] font-mono font-bold">
+                  {allLeaveEntries.length}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                {(
+                  [
+                    { id: 'all', label: i18n.language === 'he' ? 'הכל' : i18n.language === 'en' ? 'All' : 'Все' },
+                    { id: 'vacation', label: `🌴 ${t('admin.shiftVacation')}` },
+                    { id: 'sick', label: `🏥 ${t('admin.shiftSick')}` },
+                    { id: 'training', label: `🎓 ${t('admin.shiftTraining')}` },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLeaveFilterType(tab.id)}
+                    className={`px-2.5 py-1 rounded-lg font-semibold transition border ${
+                      leaveFilterType === tab.id
+                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {filteredLeaves.length === 0 ? (
+              <div className="p-6 text-center bg-slate-950/50 border border-slate-800/80 rounded-xl text-xs text-slate-500">
+                {t('admin.leaveNoUpcoming')}
+              </div>
+            ) : (
+              <div className="overflow-x-auto max-h-80 overflow-y-auto rounded-xl border border-slate-800/80">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-slate-950 text-slate-400 uppercase text-[11px]">
+                    <tr>
+                      <th className="p-2.5">{t('admin.thDate')}</th>
+                      <th className="p-2.5">{t('admin.thDay')}</th>
+                      <th className="p-2.5">{t('admin.thEmployee')}</th>
+                      <th className="p-2.5">{t('admin.leaveTypeLabel')}</th>
+                      <th className="p-2.5">{t('admin.leaveHoursPerDay')}</th>
+                      <th className="p-2.5">{t('admin.thNotes')}</th>
+                      <th className="p-2.5 text-center">{t('admin.thActions')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {filteredLeaves.map((entry: any) => {
+                      const details = getShiftDetails(entry.entryType);
+                      return (
+                        <tr key={entry.id} className="hover:bg-slate-800/40 transition">
+                          <td className="p-2.5 font-mono text-slate-200 whitespace-nowrap">
+                            {formatIsoToDisplayDate(entry.date)}
+                          </td>
+                          <td className="p-2.5 text-slate-400 whitespace-nowrap">
+                            {getDayOfWeek(entry.date, i18n.language)}
+                          </td>
+                          <td className="p-2.5 font-semibold text-white whitespace-nowrap">
+                            {entry.employee?.name}{' '}
+                            <span className="text-[10px] font-mono text-slate-400">
+                              ({entry.employee?.empId})
+                            </span>
+                          </td>
+                          <td className="p-2.5 whitespace-nowrap">
+                            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] ${details.badgeClass}`}>
+                              <span>{details.emoji}</span>
+                              <span>{details.label}</span>
+                            </span>
+                          </td>
+                          <td className="p-2.5 font-mono font-bold text-emerald-400 whitespace-nowrap">
+                            {Number(entry.hours || 0).toFixed(1)} {t('admin.hourUnit')}
+                          </td>
+                          <td className="p-2.5 text-slate-400 max-w-xs truncate">
+                            {entry.note || '—'}
+                          </td>
+                          <td className="p-2.5 text-center whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingLeave({
+                                    id: entry.id,
+                                    employeeId: entry.employeeId,
+                                    empId: entry.employee?.empId,
+                                    date: entry.date,
+                                    entryType: entry.entryType,
+                                    hours: entry.hours ?? 8.4,
+                                    note: entry.note,
+                                  });
+                                  setIsLeaveModalOpen(true);
+                                }}
+                                title={t('admin.editShift')}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition"
+                              >
+                                <Edit2 className="w-3.5 h-3.5 text-emerald-400" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={deleteLeaveMutation.isPending}
+                                onClick={() => deleteLeaveMutation.mutate(entry.id)}
+                                title={t('admin.deleteShift')}
+                                className="p-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/60 text-slate-400 hover:text-rose-400 transition"
+                              >
+                                <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Copy Alert Toast */}
       {copiedEmpId !== null && (
@@ -857,8 +1199,13 @@ export function ClientScheduleTab() {
                 </thead>
                 <tbody className="divide-y divide-slate-200">
                   {daysOfWeek.map((d) => {
-                    const shiftKey = scheduleMatrix[`${printingEmployee.id}_${d.day}`] || 'morning';
-                    const shift = getShiftDetails(shiftKey);
+                    const cell = getEffectiveCell(printingEmployee.id, d.day, d.isoDate);
+                    const shift = getShiftDetails(cell.shiftKey);
+                    const displayHours = isLeaveEntryType(cell.shiftKey)
+                      ? cell.hours > 0
+                        ? `${cell.hours} ${t('admin.hourUnit')}`
+                        : '—'
+                      : shift.hours;
                     return (
                       <tr key={d.day} className={shift.isOff ? 'bg-slate-50/60' : ''}>
                         <td className="p-2 border-r border-slate-300 text-center font-semibold">
@@ -872,7 +1219,7 @@ export function ClientScheduleTab() {
                           <span>{shift.label}</span>
                         </td>
                         <td className="p-2 border-r border-slate-300 text-center font-mono font-semibold text-slate-800">
-                          <span dir="ltr" className="inline-block">{shift.hours}</span>
+                          <span dir="ltr" className="inline-block">{displayHours}</span>
                         </td>
                         <td className="p-2 text-center text-slate-300 border-b">
                           ________________
@@ -985,8 +1332,9 @@ export function ClientScheduleTab() {
                         <span className="block text-[10px] font-mono text-slate-500">{emp.empId}</span>
                       </td>
                       {daysOfWeek.map((d) => {
-                        const shiftKey = scheduleMatrix[`${emp.id}_${d.day}`] || 'morning';
-                        const shift = getShiftDetails(shiftKey);
+                        const cell = getEffectiveCell(emp.id, d.day, d.isoDate);
+                        const shift = getShiftDetails(cell.shiftKey);
+                        const isLeave = isLeaveEntryType(cell.shiftKey);
                         return (
                           <td
                             key={d.day}
@@ -995,10 +1343,18 @@ export function ClientScheduleTab() {
                             }`}
                           >
                             <div className="font-semibold">{shift.emoji} {shift.label}</div>
-                            {!shift.isOff && (
-                              <div className="text-[10px] font-mono text-slate-600 mt-0.5">
-                                <span dir="ltr" className="inline-block">{shift.hours}</span>
-                              </div>
+                            {isLeave ? (
+                              cell.hours > 0 && (
+                                <div className="text-[10px] font-mono text-slate-600 mt-0.5">
+                                  {cell.hours} {t('admin.hourUnit')}
+                                </div>
+                              )
+                            ) : (
+                              !shift.isOff && (
+                                <div className="text-[10px] font-mono text-slate-600 mt-0.5">
+                                  <span dir="ltr" className="inline-block">{shift.hours}</span>
+                                </div>
+                              )
                             )}
                           </td>
                         );
@@ -1034,6 +1390,17 @@ export function ClientScheduleTab() {
           </div>
         </Modal>
       )}
+      {/* MODAL 3: Plan / Add Vacation, Sick Leave, Training Days */}
+      <LeaveEntryModal
+        isOpen={isLeaveModalOpen}
+        onClose={() => {
+          setIsLeaveModalOpen(false);
+          setEditingLeave(null);
+        }}
+        employees={employees}
+        initialStartDate={daysOfWeek[0]?.isoDate}
+        editingEntry={editingLeave}
+      />
     </div>
   );
 }

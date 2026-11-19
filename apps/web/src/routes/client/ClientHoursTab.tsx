@@ -11,6 +11,7 @@ import {
   getJerusalemParts,
   localizeSystemNote,
   isSystemGpsNote,
+  isLeaveEntryType,
 } from '@timetracker/shared';
 import {
   Download,
@@ -25,7 +26,9 @@ import {
   User,
   CalendarCheck,
   AlertTriangle,
+  CalendarPlus,
 } from 'lucide-react';
+import { LeaveEntryModal, EditingLeaveEntry } from '../../components/LeaveEntryModal';
 
 const HOUR_OPTIONS = Array.from({ length: 24 }).map((_, i) => String(i).padStart(2, '0'));
 const MINUTE_OPTIONS = Array.from({ length: 60 }).map((_, i) => String(i).padStart(2, '0'));
@@ -42,6 +45,8 @@ export function ClientHoursTab() {
 
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isManualOpen, setIsManualOpen] = useState(false);
+  const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [editingLeave, setEditingLeave] = useState<EditingLeaveEntry | null>(null);
   const [editingShift, setEditingShift] = useState<any | null>(null);
   const [deleteConfirmShift, setDeleteConfirmShift] = useState<any | null>(null);
 
@@ -300,7 +305,7 @@ export function ClientHoursTab() {
             type="button"
             onClick={() => {
               setEditingShift(null);
-              setManualEmpId(employees[0]?.empId || '');
+              setManualEmpId(selectedEmpId || employees[0]?.empId || '');
               setManualShiftDate(startDate || new Date().toISOString().slice(0, 10));
               setManualStartTime('08:00');
               setManualEndTime('17:00');
@@ -312,6 +317,18 @@ export function ClientHoursTab() {
           >
             <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
             {t('admin.addManualShift')}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setEditingLeave(null);
+              setIsLeaveModalOpen(true);
+            }}
+            className="px-3 py-1.5 bg-sky-600/20 hover:bg-sky-600/30 text-sky-300 rounded-xl text-xs font-bold flex items-center gap-1.5 transition border border-sky-500/40"
+          >
+            <CalendarPlus className="w-3.5 h-3.5 text-sky-400" />
+            <span>{t('admin.leaveManualBtn')}</span>
           </button>
 
           {/* Export Language Selector + CSV / PDF Buttons */}
@@ -408,6 +425,47 @@ export function ClientHoursTab() {
           )}
         </div>
       </div>
+
+      {/* 2.1 Leave / Training Summary Strip (if any vacation / sick / training entries in period) */}
+      {(() => {
+        const vacRows = hoursList.filter((h) => h.entryType === 'vacation');
+        const sickRows = hoursList.filter((h) => h.entryType === 'sick');
+        const trainRows = hoursList.filter((h) => h.entryType === 'training');
+        if (vacRows.length === 0 && sickRows.length === 0 && trainRows.length === 0) return null;
+
+        const sumHrs = (arr: any[]) => arr.reduce((a, r) => a + (r.netHours || 0), 0).toFixed(1);
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="bg-sky-950/25 border border-sky-500/30 px-4 py-3 rounded-2xl flex items-center justify-between">
+              <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                <span>🌴</span>
+                <span>{t('admin.leaveCardVacation')}</span>
+              </span>
+              <span className="text-xs font-mono font-bold text-white">
+                {vacRows.length} {t('admin.leaveDaysUnit')} • {sumHrs(vacRows)} {t('admin.hourUnit')}
+              </span>
+            </div>
+            <div className="bg-rose-950/25 border border-rose-500/30 px-4 py-3 rounded-2xl flex items-center justify-between">
+              <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+                <span>🏥</span>
+                <span>{t('admin.leaveCardSick')}</span>
+              </span>
+              <span className="text-xs font-mono font-bold text-white">
+                {sickRows.length} {t('admin.leaveDaysUnit')} • {sumHrs(sickRows)} {t('admin.hourUnit')}
+              </span>
+            </div>
+            <div className="bg-indigo-950/25 border border-indigo-500/30 px-4 py-3 rounded-2xl flex items-center justify-between">
+              <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+                <span>🎓</span>
+                <span>{t('admin.leaveCardTraining')}</span>
+              </span>
+              <span className="text-xs font-mono font-bold text-white">
+                {trainRows.length} {t('admin.leaveDaysUnit')} • {sumHrs(trainRows)} {t('admin.hourUnit')}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Global Employees Monthly Norm Progress */}
       {globalSummaries.length > 0 && (
@@ -517,23 +575,37 @@ export function ClientHoursTab() {
                     </td>
                   </tr>
                 ) : (
-                  hoursList.map((row, idx) => (
+                  hoursList.map((row, idx) => {
+                    const isLeave = isLeaveEntryType(row.entryType);
+                    const rowBorderClass =
+                      row.entryType === 'vacation'
+                        ? 'bg-sky-950/20 hover:bg-sky-900/25 transition border-l-2 border-l-sky-500'
+                        : row.entryType === 'sick'
+                          ? 'bg-rose-950/20 hover:bg-rose-900/25 transition border-l-2 border-l-rose-500'
+                          : row.entryType === 'training'
+                            ? 'bg-indigo-950/20 hover:bg-indigo-900/25 transition border-l-2 border-l-indigo-500'
+                            : row.isCallout
+                              ? 'bg-amber-950/20 hover:bg-amber-900/25 transition border-l-2 border-l-amber-500'
+                              : 'hover:bg-slate-800/40 transition';
+
+                    return (
                     <tr
-                      key={`${row.empId}_${row.date}_${row.sessionIndex || idx}`}
-                      className={
-                        row.isCallout
-                          ? 'bg-amber-950/20 hover:bg-amber-900/25 transition border-l-2 border-l-amber-500'
-                          : 'hover:bg-slate-800/40 transition'
-                      }
+                      key={`${row.empId}_${row.date}_${row.entryType || 'shift'}_${row.leaveId || row.sessionIndex || idx}`}
+                      className={rowBorderClass}
                     >
                       <td className="p-3.5 font-mono text-xs text-slate-300 whitespace-nowrap">
                         <span>{formatIsoToDisplayDate(row.date)}</span>
-                        {row.isManual && (
+                        {row.isManual && !isLeave && (
                           <span
                             className="text-amber-400 font-bold ml-1.5 text-sm cursor-help select-none"
                             title={t('admin.manualShiftTooltip')}
                           >
                             *
+                          </span>
+                        )}
+                        {row.isPlannedFuture && (
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-sans font-semibold">
+                            📅 {t('worker.plannedBadge')}
                           </span>
                         )}
                       </td>
@@ -547,16 +619,41 @@ export function ClientHoursTab() {
                         <span className="block text-[11px] font-mono text-slate-400">{row.empId}</span>
                       </td>
                       <td className="p-3.5 text-xs text-slate-300">
-                        <span className="font-mono font-semibold">{row.firstIn}</span>
-                        {row.isCallout && (
-                          <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-300 font-bold whitespace-nowrap">
-                            ⚡{' '}
-                            {i18n.language?.startsWith('he')
-                              ? `קריאה חוזרת #${row.sessionIndex || 2}`
-                              : i18n.language?.startsWith('en')
-                              ? `Call-out #${row.sessionIndex || 2}`
-                              : `Вызов #${row.sessionIndex || 2}`}
+                        {isLeave ? (
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border whitespace-nowrap ${
+                              row.entryType === 'vacation'
+                                ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                                : row.entryType === 'sick'
+                                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                                  : 'bg-indigo-500/15 text-indigo-300 border-indigo-500/35'
+                            }`}
+                          >
+                            <span>
+                              {row.entryType === 'vacation' ? '🌴' : row.entryType === 'sick' ? '🏥' : '🎓'}
+                            </span>
+                            <span>
+                              {row.entryType === 'vacation'
+                                ? t('admin.shiftVacation')
+                                : row.entryType === 'sick'
+                                  ? t('admin.shiftSick')
+                                  : t('admin.shiftTraining')}
+                            </span>
                           </span>
+                        ) : (
+                          <>
+                            <span className="font-mono font-semibold">{row.firstIn}</span>
+                            {row.isCallout && (
+                              <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-300 font-bold whitespace-nowrap">
+                                ⚡{' '}
+                                {i18n.language?.startsWith('he')
+                                  ? `קריאה חוזרת #${row.sessionIndex || 2}`
+                                  : i18n.language?.startsWith('en')
+                                  ? `Call-out #${row.sessionIndex || 2}`
+                                  : `Вызов #${row.sessionIndex || 2}`}
+                              </span>
+                            )}
+                          </>
                         )}
                       </td>
                       <td className="p-3.5 text-xs text-slate-300">{row.lastOut}</td>
@@ -608,6 +705,20 @@ export function ClientHoursTab() {
                           <button
                             type="button"
                             onClick={() => {
+                              if (isLeave && row.leaveId) {
+                                const rawParts = String(row.notes || '').split(' • ');
+                                const customOnly = rawParts.slice(1).join(' • ');
+                                setEditingLeave({
+                                  id: row.leaveId,
+                                  empId: row.empId,
+                                  date: row.date,
+                                  entryType: row.entryType,
+                                  hours: row.netHours ?? 8.4,
+                                  note: customOnly,
+                                });
+                                setIsLeaveModalOpen(true);
+                                return;
+                              }
                               setEditingShift(row);
                               setManualEmpId(row.empId);
                               setManualShiftDate(row.date);
@@ -641,7 +752,8 @@ export function ClientHoursTab() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -1044,7 +1156,9 @@ export function ClientHoursTab() {
                 {deleteConfirmShift.name} ({deleteConfirmShift.empId})
               </div>
               <div className="text-slate-400 font-mono">
-                {formatIsoToDisplayDate(deleteConfirmShift.date)}: {deleteConfirmShift.firstIn} — {deleteConfirmShift.lastOut} ({deleteConfirmShift.netHours} {t('admin.hourUnit')})
+                {isLeaveEntryType(deleteConfirmShift.entryType)
+                  ? `${formatIsoToDisplayDate(deleteConfirmShift.date)}: ${localizeSystemNote(deleteConfirmShift.notes || '', i18n.language)} (${deleteConfirmShift.netHours} ${t('admin.hourUnit')})`
+                  : `${formatIsoToDisplayDate(deleteConfirmShift.date)}: ${deleteConfirmShift.firstIn} — ${deleteConfirmShift.lastOut} (${deleteConfirmShift.netHours} ${t('admin.hourUnit')})`}
               </div>
             </div>
           )}
@@ -1065,6 +1179,7 @@ export function ClientHoursTab() {
                     logIds: deleteConfirmShift.logIds,
                     empId: deleteConfirmShift.empId,
                     date: deleteConfirmShift.date,
+                    leaveId: deleteConfirmShift.leaveId,
                   });
                 }
               }}
@@ -1076,6 +1191,18 @@ export function ClientHoursTab() {
           </div>
         </div>
       </Modal>
+      {/* Modal: Manual / Planned Leave, Sick & Training Entry */}
+      <LeaveEntryModal
+        isOpen={isLeaveModalOpen}
+        onClose={() => {
+          setIsLeaveModalOpen(false);
+          setEditingLeave(null);
+        }}
+        employees={employees}
+        initialEmpId={selectedEmpId || undefined}
+        initialStartDate={startDate}
+        editingEntry={editingLeave}
+      />
     </div>
   );
 }

@@ -9,15 +9,18 @@ export type LogAction =
   | 'AUTO_RESUME' 
   | 'AUTO_EXIT';
 
-export type ShiftType = 
-  | 'morning' 
-  | 'evening' 
-  | 'night' 
-  | 'morning_evening' 
-  | 'morning_night' 
-  | 'evening_night' 
-  | 'double' 
-  | 'off';
+export type LeaveType = 'vacation' | 'sick' | 'training';
+
+export type ShiftType =
+  | 'morning'
+  | 'evening'
+  | 'night'
+  | 'morning_evening'
+  | 'morning_night'
+  | 'evening_night'
+  | 'double'
+  | 'off'
+  | LeaveType;
 
 export interface ShiftTimeWindow {
   start: string; // HH:mm format, e.g. "07:00"
@@ -44,6 +47,9 @@ export interface PayrollCodesConfig {
   codeNight: string;       // סמל שכר שעות לילה (default "170")
   codeWorkDays: string;    // סמל שכר ימי עבודה (default "100")
   codeExpenses: string;    // סמל שכר החזר הוצאות / נסיעות (default "200")
+  codeVacation?: string;   // סמל שכר ימי/שעות חופשה (default "300")
+  codeSick?: string;       // סמל שכר ימי/שעות מחלה (default "310")
+  codeTraining?: string;   // סמל שכר ימי השתלמות / הדרכה (default "320")
   accountantEmail?: string;
   accountantPhone?: string;
   apiKey?: string;
