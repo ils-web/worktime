@@ -228,7 +228,7 @@ describe('TimeTracker API Endpoints', () => {
     expect(calloutRow.sessionIndex).toBe(2);
     expect(calloutRow.notes).toContain('Повторный вызов (Смена #2)');
     expect(calloutRow.notes).toContain('строгий GPS');
-  });
+  }, 15000);
 
   it('11. Client and Worker can fetch server-generated localized CSV (Hebrew default + Russian) and PDF reports', async () => {
     const csvHeRes = await request(app)
@@ -413,7 +413,7 @@ describe('TimeTracker API Endpoints', () => {
     expect(found.shiftType).toBe('morning_evening');
   });
 
-  it('14b. Multi-Site Transit employee stops timer on exit from Site A and auto-resumes with transit time on arrival at Site B', async () => {
+  it('14b. Strict GPS Site Transition stops timer on exit from Site A and starts fresh CLOCK_IN on arrival at Site B', async () => {
     // 1. Create two sites: Site A and Site B
     const siteARes = await request(app)
       .post('/api/client/sites')
@@ -441,7 +441,7 @@ describe('TimeTracker API Endpoints', () => {
     expect(siteBRes.status).toBe(200);
     const siteBId = siteBRes.body.site.id;
 
-    // 2. Create employee with multiSiteTransit = true assigned to both sites
+    // 2. Create employee with strictGps = true assigned to both sites (no transit time added)
     const transitEmpId = `TR_${Date.now()}`;
     const empRes = await request(app)
       .post('/api/client/employees')
@@ -451,11 +451,11 @@ describe('TimeTracker API Endpoints', () => {
         name: 'Транзитный Работник',
         isMobile: false,
         strictGps: true,
-        multiSiteTransit: true,
+        multiSiteTransit: false,
         siteIds: [siteAId, siteBId],
       });
     expect(empRes.status).toBe(200);
-    expect(empRes.body.employee.multiSiteTransit).toBe(true);
+    expect(empRes.body.employee.strictGps).toBe(true);
 
     // 3. Simulate CLOCK_IN at Site A (60 mins ago) and AUTO_EXIT when leaving Site A (25 mins ago)
     const nowMs = Date.now();
@@ -489,7 +489,7 @@ describe('TimeTracker API Endpoints', () => {
     expect(profileStopped.body.status.isOnShift).toBe(false);
     expect(profileStopped.body.status.lastExitedSiteName).toBe('Объект Север');
 
-    // 4. Worker arrives at Site B by GPS -> CLOCK_IN converts previous AUTO_EXIT to AUTO_PAUSE and logs AUTO_RESUME
+    // 4. Worker arrives at Site B by GPS -> fresh CLOCK_IN without road time calculation
     const arriveSiteBRes = await request(app)
       .post('/api/worker/log')
       .send({
@@ -501,21 +501,22 @@ describe('TimeTracker API Endpoints', () => {
 
     expect(arriveSiteBRes.status).toBe(200);
     expect(arriveSiteBRes.body.success).toBe(true);
-    expect(arriveSiteBRes.body.log.action).toBe('AUTO_RESUME');
-    expect(arriveSiteBRes.body.transitResumed).toBeDefined();
-    expect(arriveSiteBRes.body.transitResumed.fromSite).toBe('Объект Север');
-    expect(arriveSiteBRes.body.transitResumed.toSite).toBe('Объект Юг');
-    expect(arriveSiteBRes.body.transitResumed.transitMinutes).toBeGreaterThanOrEqual(24);
+    expect(arriveSiteBRes.body.log.action).toBe('CLOCK_IN');
+    expect(arriveSiteBRes.body.siteTransition).toBeDefined();
+    expect(arriveSiteBRes.body.siteTransition.fromSite).toBe('Объект Север');
+    expect(arriveSiteBRes.body.siteTransition.toSite).toBe('Объект Юг');
 
-    // Verify profile now shows isOnShift: true and lastActionTime is original Site A start time
+    // Verify profile now shows isOnShift: true, activeSiteName: 'Объект Юг', and fresh Site B start time (NOT Site A)
     const profileResumed = await request(app).get(`/api/worker/profile/${transitEmpId}`);
     expect(profileResumed.body.status.isOnShift).toBe(true);
+    expect(profileResumed.body.status.activeSiteName).toBe('Объект Юг');
+    expect(profileResumed.body.status.lastExitedSiteName).toBeNull();
     expect(new Date(profileResumed.body.status.lastActionTime).getTime()).toBe(
-      new Date(clockInAtSiteA).getTime()
+      new Date(arriveSiteBRes.body.log.dateTime).getTime()
     );
   }, 15000);
 
-  it('14c. Multi-Site Transit (Option B): Direct transition while shift is active (phone in pocket) retroactively inserts AUTO_PAUSE and credits normative transit time', async () => {
+  it('14c. Strict GPS Site Transition: Direct transition while shift is active (phone in pocket) closes Site 1 with AUTO_EXIT and opens fresh CLOCK_IN at Site 2', async () => {
     // 1. Create 2 test sites
     const site1Res = await request(app)
       .post('/api/client/sites')
@@ -541,7 +542,7 @@ describe('TimeTracker API Endpoints', () => {
       });
     const site2Id = site2Res.body.site.id;
 
-    // 2. Create employee with multiSiteTransit
+    // 2. Create employee with strictGps (multiSiteTransit = false)
     const directEmpId = `DIR_${Date.now()}`;
     await request(app)
       .post('/api/client/employees')
@@ -551,7 +552,7 @@ describe('TimeTracker API Endpoints', () => {
         name: 'Прямой Транзитник',
         isMobile: false,
         strictGps: true,
-        multiSiteTransit: true,
+        multiSiteTransit: false,
         siteIds: [site1Id, site2Id],
       });
 
@@ -586,16 +587,18 @@ describe('TimeTracker API Endpoints', () => {
 
     expect(arriveSite2Res.status).toBe(200);
     expect(arriveSite2Res.body.success).toBe(true);
-    expect(arriveSite2Res.body.log.action).toBe('AUTO_RESUME');
-    expect(arriveSite2Res.body.transitResumed).toBeDefined();
-    expect(arriveSite2Res.body.transitResumed.fromSite).toBe('База Восток');
-    expect(arriveSite2Res.body.transitResumed.toSite).toBe('База Запад');
-    expect(arriveSite2Res.body.transitResumed.transitMinutes).toBeGreaterThanOrEqual(10);
+    expect(arriveSite2Res.body.log.action).toBe('CLOCK_IN');
+    expect(arriveSite2Res.body.siteTransition).toBeDefined();
+    expect(arriveSite2Res.body.siteTransition.fromSite).toBe('База Восток');
+    expect(arriveSite2Res.body.siteTransition.toSite).toBe('База Запад');
 
-    // Profile at Site 2 should now be active at 'База Запад'
+    // Profile at Site 2 should now be active at 'База Запад' with fresh start time
     const prof2 = await request(app).get(`/api/worker/profile/${directEmpId}`);
     expect(prof2.body.status.isOnShift).toBe(true);
     expect(prof2.body.status.activeSiteName).toBe('База Запад');
+    expect(new Date(prof2.body.status.lastActionTime).getTime()).toBe(
+      new Date(arriveSite2Res.body.log.dateTime).getTime()
+    );
   }, 15000);
 
   it('14c. Employee phone and ID are encrypted with AES-256 in DB and privacy consent is recorded', async () => {

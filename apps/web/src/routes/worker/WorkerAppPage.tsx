@@ -716,12 +716,25 @@ export function WorkerAppPage() {
     }
   }, [profile?.empId, refreshLocation]);
 
-  // Strict GPS / Multi-Site Transit Watcher when on shift OR waiting for arrival at next site
+  // Assigned sites count & automatic strict-GPS site transition eligibility
+  const assignedSitesCount = useMemo(() => {
+    if (!profile || profile.isMobile) return 0;
+    if (profile.sites && profile.sites.length > 0) {
+      return profile.sites.filter((s) => Number(s.lat) && Number(s.lng) && Number(s.radius)).length;
+    }
+    return profile.geofence?.lat && profile.geofence?.lng && profile.geofence?.radius ? 1 : 0;
+  }, [profile]);
+
+  const canAutoSwitchSites = Boolean(
+    profile && !profile.isMobile && (profile.strictGps || profile.multiSiteTransit) && assignedSitesCount >= 2
+  );
+
+  // Strict GPS / Multi-Site Watcher when on shift OR waiting for arrival at another assigned site
   const shouldWatchGps = Boolean(
     profile &&
       !profile.isMobile &&
       (((profile.strictGps || profile.multiSiteTransit) && status.isOnShift) ||
-        (profile.multiSiteTransit && !status.isOnShift && status.lastExitedSiteName))
+        (canAutoSwitchSites && !status.isOnShift && status.lastExitedSiteName))
   );
 
   useEffect(() => {
@@ -800,12 +813,49 @@ export function WorkerAppPage() {
   // Strict GPS out-of-bounds auto-exit monitor
   const outOfZoneCountRef = useRef(0);
   const lastVisibilityResumeRef = useRef<number>(Date.now());
+  const lastAutoSwitchAttemptRef = useRef<{ siteName: string; ts: number } | null>(null);
+
+  const buildNextWorkerStatus = (
+    prev: WorkerStatus,
+    params: {
+      action: 'CLOCK_IN' | 'CLOCK_OUT' | 'AUTO_EXIT';
+      loggedAction?: string;
+      actionTime: string;
+      shiftStartTime?: string;
+      transitionToSite?: string | null;
+      activeEvalSite?: string | null;
+    }
+  ): WorkerStatus => {
+    if (params.action === 'CLOCK_IN') {
+      return {
+        ...prev,
+        isOnShift: true,
+        lastAction: params.loggedAction || 'CLOCK_IN',
+        lastActionTime: params.shiftStartTime || params.actionTime,
+        lastExitedSiteName: null,
+        activeSiteName:
+          params.transitionToSite || params.activeEvalSite || prev.activeSiteName || null,
+      };
+    }
+
+    return {
+      ...prev,
+      isOnShift: false,
+      lastAction: params.loggedAction || params.action,
+      lastActionTime: params.actionTime,
+      lastExitedSiteName: canAutoSwitchSites
+        ? prev.activeSiteName || params.activeEvalSite || prev.lastExitedSiteName || null
+        : null,
+      activeSiteName: null,
+    };
+  };
 
   // 7. Clock In / Out Action Handlers
   const handleClockAction = async (
     action: 'CLOCK_IN' | 'CLOCK_OUT' | 'AUTO_EXIT',
     customNote?: string,
-    reason?: 'SCHEDULE' | 'STRICT_GPS'
+    reason?: 'SCHEDULE' | 'STRICT_GPS',
+    options?: { isAuto?: boolean }
   ) => {
     if (!empId || isSubmittingAction) return;
 
@@ -857,17 +907,21 @@ export function WorkerAppPage() {
           if (!isOnline || !navigator.onLine) {
             effectiveNote = effectiveNote || 'Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)';
           } else {
-            alert(t('worker.geoDenied'));
+            if (!options?.isAuto) {
+              alert(t('worker.geoDenied'));
+            }
             setIsSubmittingAction(false);
             return;
           }
         } else if (activeEval && !activeEval.isInside) {
-          alert(
-            t('worker.geoOutBlock', {
-              dist: activeEval.distanceMeters,
-              radius: activeEval.allowedRadius,
-            })
-          );
+          if (!options?.isAuto) {
+            alert(
+              t('worker.geoOutBlock', {
+                dist: activeEval.distanceMeters,
+                radius: activeEval.allowedRadius,
+              })
+            );
+          }
           setIsSubmittingAction(false);
           return;
         }
@@ -907,16 +961,29 @@ export function WorkerAppPage() {
         note: effectiveNote,
       });
 
-      const nextOfflineStatus: WorkerStatus = {
-        isOnShift: action === 'CLOCK_IN',
-        lastAction: action,
-        lastActionTime: actionTime,
-      };
-      setStatus(nextOfflineStatus);
-      saveCachedStatus(empId, nextOfflineStatus);
+      const previousExitedSite = status.lastExitedSiteName;
+      setStatus((prev) => {
+        const nextOfflineStatus = buildNextWorkerStatus(prev, {
+          action,
+          actionTime,
+          activeEvalSite: activeEval?.targetName,
+        });
+        saveCachedStatus(empId, nextOfflineStatus);
+        return nextOfflineStatus;
+      });
 
       if (action === 'CLOCK_IN') {
         setShowClockInConfirm(false);
+        if (options?.isAuto && activeEval?.targetName && previousExitedSite && activeEval.targetName !== previousExitedSite) {
+          setShowAutoCloseAlert(false);
+          playAlertChime();
+          setTransitBanner(
+            t('worker.transitResumedBanner', {
+              from: previousExitedSite,
+              to: activeEval.targetName,
+            })
+          );
+        }
       } else if (action === 'CLOCK_OUT') {
         const msg = formatWorkedMessage(fallbackH, fallbackM, i18n.language);
         setCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
@@ -941,7 +1008,7 @@ export function WorkerAppPage() {
         success: boolean;
         log: any;
         shiftStartTime?: string;
-        transitResumed?: { fromSite: string; toSite: string; transitMinutes: number } | null;
+        siteTransition?: { fromSite: string; toSite: string } | null;
         todaySummary?: any;
       }>(
         '/api/worker/log',
@@ -957,20 +1024,14 @@ export function WorkerAppPage() {
 
       if (res.success) {
         setStatus((prev) => {
-          const nextOnlineStatus: WorkerStatus = {
-            ...prev,
-            isOnShift: action === 'CLOCK_IN',
-            lastAction: res.log?.action || action,
-            lastActionTime: res.shiftStartTime || res.log.dateTime,
-            ...(action === 'CLOCK_IN'
-              ? {
-                  lastExitedSiteName: null,
-                  activeSiteName: res.transitResumed?.toSite || activeEval?.targetName || prev.activeSiteName,
-                }
-              : {
-                  activeSiteName: null,
-                }),
-          };
+          const nextOnlineStatus = buildNextWorkerStatus(prev, {
+            action,
+            loggedAction: res.log?.action || action,
+            actionTime: res.log?.dateTime || actionTime,
+            shiftStartTime: res.shiftStartTime,
+            transitionToSite: res.siteTransition?.toSite,
+            activeEvalSite: activeEval?.targetName,
+          });
           saveCachedStatus(empId, nextOnlineStatus);
           return nextOnlineStatus;
         });
@@ -978,14 +1039,13 @@ export function WorkerAppPage() {
 
         if (action === 'CLOCK_IN') {
           setShowClockInConfirm(false);
-          if (res.transitResumed) {
+          if (res.siteTransition) {
             setShowAutoCloseAlert(false);
             playAlertChime();
             setTransitBanner(
               t('worker.transitResumedBanner', {
-                mins: res.transitResumed.transitMinutes,
-                from: res.transitResumed.fromSite,
-                to: res.transitResumed.toSite,
+                from: res.siteTransition.fromSite,
+                to: res.siteTransition.toSite,
               })
             );
           }
@@ -1040,16 +1100,29 @@ export function WorkerAppPage() {
           note: effectiveNote || (action === 'CLOCK_IN' && !activeGeo ? 'Вход в офлайн-зоне (слабый сигнал)' : undefined),
         });
 
-        const nextOfflineStatus: WorkerStatus = {
-          isOnShift: action === 'CLOCK_IN',
-          lastAction: action,
-          lastActionTime: actionTime,
-        };
-        setStatus(nextOfflineStatus);
-        saveCachedStatus(empId, nextOfflineStatus);
+        const previousExitedSite = status.lastExitedSiteName;
+        setStatus((prev) => {
+          const nextOfflineStatus = buildNextWorkerStatus(prev, {
+            action,
+            actionTime,
+            activeEvalSite: activeEval?.targetName,
+          });
+          saveCachedStatus(empId, nextOfflineStatus);
+          return nextOfflineStatus;
+        });
 
         if (action === 'CLOCK_IN') {
           setShowClockInConfirm(false);
+          if (options?.isAuto && activeEval?.targetName && previousExitedSite && activeEval.targetName !== previousExitedSite) {
+            setShowAutoCloseAlert(false);
+            playAlertChime();
+            setTransitBanner(
+              t('worker.transitResumedBanner', {
+                from: previousExitedSite,
+                to: activeEval.targetName,
+              })
+            );
+          }
         } else if (action === 'CLOCK_OUT') {
           const msg = formatWorkedMessage(fallbackH, fallbackM, i18n.language);
           setCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
@@ -1063,7 +1136,9 @@ export function WorkerAppPage() {
 
         setOfflineNotice(t('worker.offlineNotice'));
       } else {
-        alert(err.message || 'Error recording shift action');
+        if (!options?.isAuto) {
+          alert(err.message || 'Error recording shift action');
+        }
       }
     } finally {
       clearTimeout(logTimeoutId);
@@ -1099,7 +1174,7 @@ export function WorkerAppPage() {
               dist,
             }) || `Покинул объект${targetSite} (строгий GPS, ${dist}м)`;
 
-          handleClockAction('AUTO_EXIT', note, 'STRICT_GPS');
+          handleClockAction('AUTO_EXIT', note, 'STRICT_GPS', { isAuto: true });
         }
       }
     } else {
@@ -1116,12 +1191,14 @@ export function WorkerAppPage() {
     t,
   ]);
 
-  // Multi-Site Transit (Option B): Automatic timer restart upon GPS arrival at another assigned site
-  // 1. Direct site change while shift is running (phone was asleep in pocket during drive)
+  // Simple Site Transition for Strict GPS / Multi-Site Workers:
+  // 1. Direct site switch while previous shift is active (phone was asleep in pocket during drive):
+  //    Close Site A & open fresh CLOCK_IN at Site B starting from 00:00:00.
   useEffect(() => {
+    const isFreshGeo = Boolean(geoResult && Date.now() - geoResult.timestamp <= 60000);
     if (
-      !profile?.multiSiteTransit ||
-      profile.isMobile ||
+      !canAutoSwitchSites ||
+      !isFreshGeo ||
       !status.isOnShift ||
       !status.activeSiteName ||
       !geofenceEval?.isInside ||
@@ -1132,10 +1209,17 @@ export function WorkerAppPage() {
       return;
     }
 
-    handleClockAction('CLOCK_IN');
+    const now = Date.now();
+    const prevAttempt = lastAutoSwitchAttemptRef.current;
+    if (prevAttempt && prevAttempt.siteName === geofenceEval.targetName && now - prevAttempt.ts < 20000) {
+      return;
+    }
+    lastAutoSwitchAttemptRef.current = { siteName: geofenceEval.targetName, ts: now };
+
+    handleClockAction('CLOCK_IN', undefined, undefined, { isAuto: true });
   }, [
-    profile?.multiSiteTransit,
-    profile?.isMobile,
+    canAutoSwitchSites,
+    geoResult?.timestamp,
     status.isOnShift,
     status.activeSiteName,
     geofenceEval?.isInside,
@@ -1143,11 +1227,12 @@ export function WorkerAppPage() {
     isSubmittingAction,
   ]);
 
-  // 2. Automatic timer restart upon arrival after exit/pause from previous site
+  // 2. Automatic fresh CLOCK_IN upon arrival at another assigned site after leaving previous site:
   useEffect(() => {
+    const isFreshGeo = Boolean(geoResult && Date.now() - geoResult.timestamp <= 60000);
     if (
-      !profile?.multiSiteTransit ||
-      profile.isMobile ||
+      !canAutoSwitchSites ||
+      !isFreshGeo ||
       status.isOnShift ||
       !status.lastExitedSiteName ||
       !geofenceEval?.isInside ||
@@ -1158,10 +1243,17 @@ export function WorkerAppPage() {
       return;
     }
 
-    handleClockAction('CLOCK_IN');
+    const now = Date.now();
+    const prevAttempt = lastAutoSwitchAttemptRef.current;
+    if (prevAttempt && prevAttempt.siteName === geofenceEval.targetName && now - prevAttempt.ts < 20000) {
+      return;
+    }
+    lastAutoSwitchAttemptRef.current = { siteName: geofenceEval.targetName, ts: now };
+
+    handleClockAction('CLOCK_IN', undefined, undefined, { isAuto: true });
   }, [
-    profile?.multiSiteTransit,
-    profile?.isMobile,
+    canAutoSwitchSites,
+    geoResult?.timestamp,
     status.isOnShift,
     status.lastExitedSiteName,
     geofenceEval?.isInside,
@@ -1663,8 +1755,8 @@ export function WorkerAppPage() {
               </div>
             )}
 
-            {/* Multi-Site Transit Standby Card (when worker exited Site 1 and is traveling to Site 2) */}
-            {!status.isOnShift && profile.multiSiteTransit && status.lastExitedSiteName && (
+            {/* Site Transition Standby Card (when strict-GPS worker exited Site A and may arrive at Site B) */}
+            {!status.isOnShift && canAutoSwitchSites && status.lastExitedSiteName && (
               <div className="bg-cyan-950/40 border border-cyan-500/35 rounded-2xl p-3.5 mb-4 shadow-md">
                 <div className="text-xs font-bold text-cyan-300 flex items-center gap-1.5 mb-1">
                   <Compass className="w-4 h-4 text-cyan-400 animate-spin" />
