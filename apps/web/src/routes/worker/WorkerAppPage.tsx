@@ -905,7 +905,11 @@ export function WorkerAppPage() {
       if (hasGeofenceConfig) {
         if (!activeGeo) {
           if (!isOnline || !navigator.onLine) {
-            effectiveNote = effectiveNote || 'Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)';
+            effectiveNote =
+              effectiveNote ||
+              t('worker.offlineClockInUndergroundNote', {
+                defaultValue: 'Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)',
+              });
           } else {
             if (!options?.isAuto) {
               alert(t('worker.geoDenied'));
@@ -1097,7 +1101,13 @@ export function WorkerAppPage() {
           lat,
           lng,
           dateTime: actionTime,
-          note: effectiveNote || (action === 'CLOCK_IN' && !activeGeo ? 'Вход в офлайн-зоне (слабый сигнал)' : undefined),
+          note:
+            effectiveNote ||
+            (action === 'CLOCK_IN' && !activeGeo
+              ? t('worker.offlineClockInWeakNote', {
+                  defaultValue: 'Вход в офлайн-зоне (слабый сигнал)',
+                })
+              : undefined),
         });
 
         const previousExitedSite = status.lastExitedSiteName;

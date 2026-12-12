@@ -731,7 +731,15 @@ export function isSystemGpsNote(noteText?: string | null): boolean {
     noteText === 'День обучения' ||
     noteText.startsWith('День обучения •') ||
     noteText === 'השתלמות' ||
-    noteText.startsWith('השתלמות •')
+    noteText.startsWith('השתלמות •') ||
+    noteText.includes('Вход в офлайн-зоне') ||
+    noteText.includes('Offline zone clock-in') ||
+    noteText.includes('כניסה באזור ללא קליטה') ||
+    noteText.includes('دخول في منطقة بدون تغطية') ||
+    noteText.includes('Расход со смены') ||
+    noteText.includes('Shift expense') ||
+    noteText.includes('הוצאה במשמרת') ||
+    noteText.includes('مصروف وردية')
   );
 }
 
@@ -897,6 +905,61 @@ export function localizeSystemNote(noteText?: string | null, lang: string = 'he'
       if (targetLang === 'he') return 'השתלמות';
       if (targetLang === 'ar') return 'يوم تدريب';
       return 'Training Day';
+    }
+
+    // 7. Offline zone clock-in (underground parking / weak GPS or weak signal)
+    const isOfflineClockIn =
+      part.startsWith('Вход в офлайн-зоне') ||
+      part.startsWith('Offline zone clock-in') ||
+      part.startsWith('כניסה באזור ללא קליטה') ||
+      part.startsWith('دخول في منطقة بدون تغطية');
+
+    if (isOfflineClockIn) {
+      const isUnderground =
+        part.includes('подземный') ||
+        part.includes('GPS') ||
+        part.includes('underground') ||
+        part.includes('חניון') ||
+        part.includes('موقف');
+
+      if (isUnderground) {
+        if (targetLang === 'ru') return 'Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)';
+        if (targetLang === 'he') return 'כניסה באזור ללא קליטה (חניון תת-קרקעי / אות GPS חלש)';
+        if (targetLang === 'ar') return 'دخول في منطقة بدون تغطية (موقف تحت الأرض / إشارة GPS ضعيفة)';
+        return 'Offline zone clock-in (underground parking / weak GPS)';
+      }
+
+      if (targetLang === 'ru') return 'Вход в офлайн-зоне (слабый сигнал)';
+      if (targetLang === 'he') return 'כניסה באזור ללא קליטה (אות חלש)';
+      if (targetLang === 'ar') return 'دخول في منطقة بدون تغطية (إشارة ضعيفة)';
+      return 'Offline zone clock-in (weak signal)';
+    }
+
+    // 8. Default shift expense note
+    const isOfflineShiftExpense =
+      part === 'Расход со смены (офлайн)' ||
+      part === 'Shift expense (offline)' ||
+      part === 'הוצאה במשמרת (אופליין)' ||
+      part === 'مصروف وردية (بدون اتصال)';
+
+    if (isOfflineShiftExpense) {
+      if (targetLang === 'ru') return 'Расход со смены (офлайн)';
+      if (targetLang === 'he') return 'הוצאה במשמרת (אופליין)';
+      if (targetLang === 'ar') return 'مصروف وردية (بدون اتصال)';
+      return 'Shift expense (offline)';
+    }
+
+    const isShiftExpense =
+      part === 'Расход со смены' ||
+      part === 'Shift expense' ||
+      part === 'הוצאה במשמרת' ||
+      part === 'مصروف وردية';
+
+    if (isShiftExpense) {
+      if (targetLang === 'ru') return 'Расход со смены';
+      if (targetLang === 'he') return 'הוצאה במשמרת';
+      if (targetLang === 'ar') return 'مصروف وردية';
+      return 'Shift expense';
     }
 
     return part;

@@ -91,6 +91,12 @@ interface LocaleStrings {
   summaryNight: string;
   summarySat: string;
   summaryOvertime: string;
+  workedShiftsBoxLabel: string;
+  vacationBoxLabel: string;
+  sickBoxLabel: string;
+  trainingBoxLabel: string;
+  daysUnit: string;
+  totalRowLabel: string;
   page: string;
   of: string;
   noData: string;
@@ -114,6 +120,12 @@ const LOCALES: Record<string, LocaleStrings> = {
     summaryNight: 'שעות לילה',
     summarySat: 'שעות שבת',
     summaryOvertime: 'שעות נוספות',
+    workedShiftsBoxLabel: 'משמרות עבודה',
+    vacationBoxLabel: 'ימי חופשה',
+    sickBoxLabel: 'ימי מחלה',
+    trainingBoxLabel: 'ימי השתלמות',
+    daysUnit: 'ימים',
+    totalRowLabel: 'סה"כ',
     page: 'עמוד',
     of: 'מתוך',
     noData: 'אין נתונים לתקופה שנבחרה',
@@ -149,6 +161,12 @@ const LOCALES: Record<string, LocaleStrings> = {
     summaryNight: 'Ночные',
     summarySat: 'Суббота',
     summaryOvertime: 'Сверхурочные',
+    workedShiftsBoxLabel: 'Рабочие смены',
+    vacationBoxLabel: 'Дни отпуска',
+    sickBoxLabel: 'Больничные дни',
+    trainingBoxLabel: 'Дни обучения',
+    daysUnit: 'дн.',
+    totalRowLabel: 'ИТОГО',
     page: 'Стр.',
     of: 'из',
     noData: 'Нет записей за выбранный период',
@@ -184,6 +202,12 @@ const LOCALES: Record<string, LocaleStrings> = {
     summaryNight: 'Night',
     summarySat: 'Saturday',
     summaryOvertime: 'Overtime',
+    workedShiftsBoxLabel: 'Worked Shifts',
+    vacationBoxLabel: 'Vacation Days',
+    sickBoxLabel: 'Sick Days',
+    trainingBoxLabel: 'Training Days',
+    daysUnit: 'days',
+    totalRowLabel: 'TOTAL',
     page: 'Page',
     of: 'of',
     noData: 'No records found for the selected period',
@@ -266,6 +290,30 @@ export async function generatePdfReport(
   const totalNight = rows.reduce((acc, r) => acc + (r.nightHours || 0), 0);
   const totalSat = rows.reduce((acc, r) => acc + (r.saturdayHours || 0), 0);
   const totalOt = rows.reduce((acc, r) => acc + (r.overtimeHours || 0), 0);
+  const totalOt125 = rows.reduce((acc, r) => {
+    const ot125 = r.overtime125Hours ?? Math.round(Math.min(2, r.overtimeHours || 0) * 100) / 100;
+    return acc + ot125;
+  }, 0);
+  const totalOt150 = rows.reduce((acc, r) => {
+    const ot125 = r.overtime125Hours ?? Math.round(Math.min(2, r.overtimeHours || 0) * 100) / 100;
+    const ot150 = r.overtime150Hours ?? Math.max(0, Math.round(((r.overtimeHours || 0) - ot125) * 100) / 100);
+    return acc + ot150;
+  }, 0);
+
+  // Shifts vs Leave / Training breakdown
+  const shiftRows = rows.filter((r) => !r.entryType || r.entryType === 'shift');
+  const vacationRows = rows.filter((r) => r.entryType === 'vacation');
+  const sickRows = rows.filter((r) => r.entryType === 'sick');
+  const trainingRows = rows.filter((r) => r.entryType === 'training');
+
+  const shiftCount = shiftRows.length;
+  const shiftNetHours = shiftRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
+  const vacationDays = vacationRows.length;
+  const vacationHours = vacationRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
+  const sickDays = sickRows.length;
+  const sickHours = sickRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
+  const trainingDays = trainingRows.length;
+  const trainingHours = trainingRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
 
   // Determine employee context
   const uniqueEmployees = Array.from(new Set(rows.map((r) => r.name))).filter(Boolean);
@@ -395,7 +443,7 @@ export async function generatePdfReport(
         color: rgb(0.25, 0.9, 0.55), // emerald accent for the worker name
       });
 
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -415,7 +463,7 @@ export async function generatePdfReport(
         color: rgb(1, 1, 1),
       });
 
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -461,7 +509,7 @@ export async function generatePdfReport(
         color: rgb(0.25, 0.9, 0.55),
       });
 
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -481,7 +529,7 @@ export async function generatePdfReport(
         color: rgb(1, 1, 1),
       });
 
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -577,7 +625,97 @@ export async function generatePdfReport(
     });
   }
 
-  y -= boxHeight + 14;
+  y -= boxHeight + 8;
+
+  // 2.1 Leave / Training & Worked Shifts Monthly Breakdown Cards (Vacation, Sick, Training)
+  const formatLeaveCardVal = (days: number, hrs: number) =>
+    isRtl
+      ? `${t.daysUnit}: ${days} (${hrs.toFixed(1)} ${t.hoursUnit})`
+      : `${days} ${t.daysUnit} (${hrs.toFixed(1)} ${t.hoursUnit})`;
+  const formatShiftsCardVal = (cnt: number, hrs: number) =>
+    isRtl
+      ? `${t.shiftsLabel} ${cnt} (${hrs.toFixed(1)} ${t.hoursUnit})`
+      : `${cnt} (${hrs.toFixed(1)} ${t.hoursUnit})`;
+
+  const leaveBoxes = [
+    {
+      label: t.workedShiftsBoxLabel,
+      value: formatShiftsCardVal(shiftCount, shiftNetHours),
+      bg: rgb(0.95, 0.97, 0.96),
+      border: rgb(0.75, 0.86, 0.8),
+      textCol: rgb(0.12, 0.42, 0.25),
+      active: shiftCount > 0,
+    },
+    {
+      label: t.vacationBoxLabel,
+      value: formatLeaveCardVal(vacationDays, vacationHours),
+      bg: vacationDays > 0 ? rgb(0.93, 0.97, 1.0) : rgb(0.97, 0.98, 0.99),
+      border: vacationDays > 0 ? rgb(0.55, 0.78, 0.96) : rgb(0.88, 0.9, 0.94),
+      textCol: vacationDays > 0 ? rgb(0.08, 0.42, 0.75) : rgb(0.5, 0.55, 0.65),
+      active: vacationDays > 0,
+    },
+    {
+      label: t.sickBoxLabel,
+      value: formatLeaveCardVal(sickDays, sickHours),
+      bg: sickDays > 0 ? rgb(1.0, 0.94, 0.95) : rgb(0.97, 0.98, 0.99),
+      border: sickDays > 0 ? rgb(0.94, 0.65, 0.7) : rgb(0.88, 0.9, 0.94),
+      textCol: sickDays > 0 ? rgb(0.75, 0.18, 0.28) : rgb(0.5, 0.55, 0.65),
+      active: sickDays > 0,
+    },
+    {
+      label: t.trainingBoxLabel,
+      value: formatLeaveCardVal(trainingDays, trainingHours),
+      bg: trainingDays > 0 ? rgb(0.95, 0.94, 1.0) : rgb(0.97, 0.98, 0.99),
+      border: trainingDays > 0 ? rgb(0.72, 0.68, 0.95) : rgb(0.88, 0.9, 0.94),
+      textCol: trainingDays > 0 ? rgb(0.35, 0.24, 0.75) : rgb(0.5, 0.55, 0.65),
+      active: trainingDays > 0,
+    },
+  ];
+
+  const leaveBoxGap = 8;
+  const leaveBoxWidth =
+    (totalTableWidth - (leaveBoxes.length - 1) * leaveBoxGap) / leaveBoxes.length;
+  const leaveBoxHeight = 25;
+
+  for (let li = 0; li < leaveBoxes.length; li++) {
+    const lBox = leaveBoxes[li]!;
+    const lx = isRtl
+      ? startX + totalTableWidth - (li + 1) * leaveBoxWidth - li * leaveBoxGap
+      : startX + li * (leaveBoxWidth + leaveBoxGap);
+
+    page.drawRectangle({
+      x: lx,
+      y: y - leaveBoxHeight + 8,
+      width: leaveBoxWidth,
+      height: leaveBoxHeight,
+      color: lBox.bg,
+      borderColor: lBox.border,
+      borderWidth: lBox.active ? 0.9 : 0.5,
+    });
+
+    const safeLabel = formatBidiText(lBox.label);
+    const safeVal = formatBidiText(lBox.value);
+    const lblW = font.widthOfTextAtSize(safeLabel, 7);
+    const valW = fontBold.widthOfTextAtSize(safeVal, 8.5);
+
+    page.drawText(safeLabel, {
+      x: lx + (leaveBoxWidth - lblW) / 2,
+      y: y + 10,
+      size: 7,
+      font,
+      color: rgb(0.42, 0.47, 0.57),
+    });
+
+    page.drawText(safeVal, {
+      x: lx + (leaveBoxWidth - valW) / 2,
+      y: y - 0.5,
+      size: 8.5,
+      font: fontBold,
+      color: lBox.textCol,
+    });
+  }
+
+  y -= leaveBoxHeight + 12;
 
   // Helper to draw Table Header Row
   const drawTableHeader = (targetPage: PDFPage, currentY: number) => {
@@ -816,6 +954,126 @@ export async function generatePdfReport(
     }
 
     y -= rowHeight;
+  }
+
+  // 3.1 Final Monthly Totals Row at bottom of table
+  if (displayRows.length > 0) {
+    if (y < 44) {
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      currentPageIndex++;
+      pages.push(page);
+      y = pageHeight - 45;
+      drawTableHeader(page, y);
+      y -= 18;
+    }
+
+    const totalRowHeight = 18;
+    page.drawRectangle({
+      x: startX,
+      y: y - 5,
+      width: totalTableWidth,
+      height: totalRowHeight,
+      color: rgb(0.92, 0.95, 0.97),
+      borderColor: rgb(0.72, 0.78, 0.86),
+      borderWidth: 0.8,
+    });
+
+    const summaryNoteParts: string[] = [];
+    if (vacationDays > 0) {
+      summaryNoteParts.push(
+        isRtl
+          ? `${t.vacationBoxLabel}: ${vacationDays} (${vacationHours.toFixed(1)})`
+          : `${t.vacationBoxLabel}: ${vacationDays} (${vacationHours.toFixed(1)} ${t.hoursUnit})`
+      );
+    }
+    if (sickDays > 0) {
+      summaryNoteParts.push(
+        isRtl
+          ? `${t.sickBoxLabel}: ${sickDays} (${sickHours.toFixed(1)})`
+          : `${t.sickBoxLabel}: ${sickDays} (${sickHours.toFixed(1)} ${t.hoursUnit})`
+      );
+    }
+    if (trainingDays > 0) {
+      summaryNoteParts.push(
+        isRtl
+          ? `${t.trainingBoxLabel}: ${trainingDays} (${trainingHours.toFixed(1)})`
+          : `${t.trainingBoxLabel}: ${trainingDays} (${trainingHours.toFixed(1)} ${t.hoursUnit})`
+      );
+    }
+    const bottomNotesSummary = summaryNoteParts.join(' • ');
+
+    for (const rCol of renderCols) {
+      let rawVal = '';
+      let cellColor = rgb(0.1, 0.14, 0.22);
+
+      switch (rCol.def.key) {
+        case 'date':
+          rawVal = t.totalRowLabel;
+          break;
+        case 'dayOfWeek':
+          rawVal = `${shiftCount}`;
+          break;
+        case 'grossHours':
+          rawVal = totalGross.toFixed(2);
+          break;
+        case 'lunchDeducted':
+          rawVal = totalLunch.toFixed(2);
+          if (totalLunch > 0) cellColor = rgb(0.7, 0.2, 0.2);
+          break;
+        case 'netHours':
+          rawVal = totalNet.toFixed(2);
+          cellColor = rgb(0.06, 0.5, 0.25);
+          break;
+        case 'nightHours':
+          rawVal = totalNight.toFixed(2);
+          break;
+        case 'saturdayHours':
+          rawVal = totalSat.toFixed(2);
+          break;
+        case 'overtimeHours':
+          rawVal = totalOt.toFixed(2);
+          break;
+        case 'overtime125Hours':
+          rawVal = totalOt125.toFixed(2);
+          break;
+        case 'overtime150Hours':
+          rawVal = totalOt150.toFixed(2);
+          break;
+        case 'notes':
+          rawVal = bottomNotesSummary;
+          cellColor = rgb(0.25, 0.3, 0.42);
+          break;
+        default:
+          rawVal = '';
+      }
+
+      if (!rawVal) continue;
+      const fontSize = 7.5;
+      const maxW = rCol.width - 8;
+      const truncated = truncateToWidth(rawVal, maxW, fontBold, fontSize);
+      const cellText = formatBidiText(truncated);
+      if (!cellText.trim()) continue;
+
+      const textW = fontBold.widthOfTextAtSize(cellText, fontSize);
+      let textX: number;
+      if (rCol.def.align === 'center') {
+        textX = rCol.x + (rCol.width - textW) / 2;
+      } else if (rCol.def.align === 'right' || isRtl) {
+        textX = rCol.x + rCol.width - 5 - textW;
+      } else {
+        textX = rCol.x + 5;
+      }
+
+      page.drawText(cellText, {
+        x: textX,
+        y: y + 0.5,
+        size: fontSize,
+        font: fontBold,
+        color: cellColor,
+      });
+    }
+
+    y -= totalRowHeight;
   }
 
   // 4. Page Footers (Page X of Y)

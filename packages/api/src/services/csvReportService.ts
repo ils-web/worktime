@@ -32,12 +32,22 @@ const CSV_TRANSLATIONS: Record<
   {
     reportTitle: string;
     totalLabel: string;
+    workedShiftsLabel: string;
+    vacationLabel: string;
+    sickLabel: string;
+    trainingLabel: string;
+    daysUnit: string;
     headers: string[];
   }
 > = {
   he: {
     reportTitle: 'דוח שעות נוכחות - חברה',
     totalLabel: 'סה"כ',
+    workedShiftsLabel: 'משמרות עבודה',
+    vacationLabel: 'ימי חופשה',
+    sickLabel: 'ימי מחלה',
+    trainingLabel: 'ימי השתלמות',
+    daysUnit: 'ימים',
     headers: [
       'קוד עובד',
       'שם עובד',
@@ -59,6 +69,11 @@ const CSV_TRANSLATIONS: Record<
   ru: {
     reportTitle: 'Отчет по часам компании',
     totalLabel: 'ИТОГО',
+    workedShiftsLabel: 'Рабочие смены',
+    vacationLabel: 'Дни отпуска',
+    sickLabel: 'Больничные дни',
+    trainingLabel: 'Дни обучения',
+    daysUnit: 'дн.',
     headers: [
       'ID Сотрудника',
       'Имя',
@@ -80,6 +95,11 @@ const CSV_TRANSLATIONS: Record<
   en: {
     reportTitle: 'Company Attendance Report',
     totalLabel: 'TOTAL',
+    workedShiftsLabel: 'Worked Shifts',
+    vacationLabel: 'Vacation Days',
+    sickLabel: 'Sick Days',
+    trainingLabel: 'Training Days',
+    daysUnit: 'days',
     headers: [
       'Employee ID',
       'Employee Name',
@@ -101,6 +121,11 @@ const CSV_TRANSLATIONS: Record<
   ar: {
     reportTitle: 'تقرير ساعات حضور الشركة',
     totalLabel: 'المجموع',
+    workedShiftsLabel: 'ورديات العمل',
+    vacationLabel: 'أيام الإجازة',
+    sickLabel: 'أيام المرض',
+    trainingLabel: 'أيام التدريب',
+    daysUnit: 'أيام',
     headers: [
       'معرف الموظف',
       'اسم الموظف',
@@ -206,6 +231,36 @@ export function generateCsvReport(rows: ReportRow[], clientName: string, lang: s
       '""',
     ].join(',');
     csvRows.push(totalRow);
+
+    const shiftRows = rows.filter((r) => !r.entryType || r.entryType === 'shift');
+    const vacRows = rows.filter((r) => r.entryType === 'vacation');
+    const sickRows = rows.filter((r) => r.entryType === 'sick');
+    const trainRows = rows.filter((r) => r.entryType === 'training');
+
+    const buildBreakdownCsvRow = (label: string, count: number, hrs: number) =>
+      [
+        escapeCsvCell(label),
+        '""',
+        escapeCsvCell(`${count} ${dict.daysUnit}`),
+        '""',
+        '""',
+        '""',
+        hrs.toFixed(2),
+        '0.00',
+        hrs.toFixed(2),
+        '0.00',
+        '0.00',
+        '0.00',
+        '0.00',
+        '0.00',
+        '""',
+      ].join(',');
+
+    const sumNet = (arr: ReportRow[]) => arr.reduce((a, r) => a + (r.netHours || 0), 0);
+    csvRows.push(buildBreakdownCsvRow(dict.workedShiftsLabel, shiftRows.length, sumNet(shiftRows)));
+    csvRows.push(buildBreakdownCsvRow(dict.vacationLabel, vacRows.length, sumNet(vacRows)));
+    csvRows.push(buildBreakdownCsvRow(dict.sickLabel, sickRows.length, sumNet(sickRows)));
+    csvRows.push(buildBreakdownCsvRow(dict.trainingLabel, trainRows.length, sumNet(trainRows)));
   }
 
   return (

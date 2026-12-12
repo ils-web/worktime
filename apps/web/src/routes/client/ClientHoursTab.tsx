@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '../../lib/api';
@@ -24,6 +24,7 @@ import {
   Edit2,
   Trash2,
   User,
+  Calendar,
   CalendarCheck,
   AlertTriangle,
   CalendarPlus,
@@ -40,7 +41,12 @@ export function ClientHoursTab() {
     const parts = getJerusalemParts(new Date());
     return `${parts.dateStr.slice(0, 7)}-01`;
   });
-  const [endDate, setEndDate] = useState(() => getJerusalemParts(new Date()).dateStr);
+  const [endDate, setEndDate] = useState(() => {
+    const parts = getJerusalemParts(new Date());
+    const ym = parts.dateStr.slice(0, 7);
+    const daysInMonth = new Date(Date.UTC(parts.year, parts.month, 0)).getUTCDate();
+    return `${ym}-${String(daysInMonth).padStart(2, '0')}`;
+  });
   const [selectedEmpId, setSelectedEmpId] = useState<string>('');
 
   const [isQuickOpen, setIsQuickOpen] = useState(false);
@@ -143,6 +149,54 @@ export function ClientHoursTab() {
     0
   );
 
+  // Month options list (current month + past 23 months, like in Worker App)
+  const monthOptions = useMemo(() => {
+    const parts = getJerusalemParts(new Date());
+    const langTag = i18n.language?.startsWith('he')
+      ? 'he-IL'
+      : i18n.language?.startsWith('ar')
+        ? 'ar-IL'
+        : i18n.language?.startsWith('ru')
+          ? 'ru-RU'
+          : 'en-US';
+    const formatter = new Intl.DateTimeFormat(langTag, {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+
+    const list: Array<{ ym: string; start: string; end: string; label: string }> = [];
+    for (let offset = 0; offset < 24; offset++) {
+      const d = new Date(Date.UTC(parts.year, parts.month - 1 - offset, 1));
+      const y = d.getUTCFullYear();
+      const m = d.getUTCMonth() + 1;
+      const ym = `${y}-${String(m).padStart(2, '0')}`;
+      const daysInM = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const rawLabel = formatter.format(d);
+      const label = rawLabel.charAt(0).toUpperCase() + rawLabel.slice(1);
+      list.push({
+        ym,
+        start: `${ym}-01`,
+        end: `${ym}-${String(daysInM).padStart(2, '0')}`,
+        label,
+      });
+    }
+    return list;
+  }, [i18n.language]);
+
+  const selectedMonthYm = useMemo(() => {
+    const found = monthOptions.find((m) => m.start === startDate && m.end === endDate);
+    return found ? found.ym : '';
+  }, [monthOptions, startDate, endDate]);
+
+  const handleSelectMonth = (ym: string) => {
+    const found = monthOptions.find((m) => m.ym === ym);
+    if (found) {
+      setStartDate(found.start);
+      setEndDate(found.end);
+    }
+  };
+
   // Quick date presets (in Asia/Jerusalem calendar)
   const handleThisMonth = () => {
     const parts = getJerusalemParts(new Date());
@@ -231,6 +285,28 @@ export function ClientHoursTab() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Month Dropdown Selector (Current & Past Months) */}
+          <div className="flex items-center gap-1.5 bg-slate-900 border border-emerald-500/40 hover:border-emerald-500/70 p-1.5 rounded-xl text-xs shadow-sm transition">
+            <Calendar className="w-3.5 h-3.5 text-emerald-400 ml-1 shrink-0" />
+            <select
+              value={selectedMonthYm}
+              onChange={(e) => handleSelectMonth(e.target.value)}
+              aria-label={t('admin.selectMonthLabel')}
+              className="bg-transparent text-white text-xs font-bold focus:outline-none cursor-pointer pr-2"
+            >
+              {!selectedMonthYm && (
+                <option value="" className="bg-slate-900 text-slate-300">
+                  {t('admin.customPeriodOption')}
+                </option>
+              )}
+              {monthOptions.map((m) => (
+                <option key={m.ym} value={m.ym} className="bg-slate-900 text-slate-200">
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Quick Period Presets */}
           <div className="flex items-center gap-1 bg-slate-900 border border-slate-800 p-1 rounded-xl text-xs font-semibold shadow-sm">
             <button
@@ -426,40 +502,81 @@ export function ClientHoursTab() {
         </div>
       </div>
 
-      {/* 2.1 Leave / Training Summary Strip (if any vacation / sick / training entries in period) */}
+      {/* 2.1 Leave / Training Monthly Summary Strip */}
       {(() => {
         const vacRows = hoursList.filter((h) => h.entryType === 'vacation');
         const sickRows = hoursList.filter((h) => h.entryType === 'sick');
         const trainRows = hoursList.filter((h) => h.entryType === 'training');
-        if (vacRows.length === 0 && sickRows.length === 0 && trainRows.length === 0) return null;
 
         const sumHrs = (arr: any[]) => arr.reduce((a, r) => a + (r.netHours || 0), 0).toFixed(1);
         return (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="bg-sky-950/25 border border-sky-500/30 px-4 py-3 rounded-2xl flex items-center justify-between">
-              <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+            <div
+              className={`px-4 py-3 rounded-2xl flex items-center justify-between border ${
+                vacRows.length > 0
+                  ? 'bg-sky-950/25 border-sky-500/35'
+                  : 'bg-slate-900/70 border-slate-800'
+              }`}
+            >
+              <span
+                className={`text-xs font-bold flex items-center gap-1.5 ${
+                  vacRows.length > 0 ? 'text-sky-300' : 'text-slate-400'
+                }`}
+              >
                 <span>🌴</span>
                 <span>{t('admin.leaveCardVacation')}</span>
               </span>
-              <span className="text-xs font-mono font-bold text-white">
+              <span
+                className={`text-xs font-mono font-bold ${
+                  vacRows.length > 0 ? 'text-white' : 'text-slate-500'
+                }`}
+              >
                 {vacRows.length} {t('admin.leaveDaysUnit')} • {sumHrs(vacRows)} {t('admin.hourUnit')}
               </span>
             </div>
-            <div className="bg-rose-950/25 border border-rose-500/30 px-4 py-3 rounded-2xl flex items-center justify-between">
-              <span className="text-xs font-bold text-rose-300 flex items-center gap-1.5">
+            <div
+              className={`px-4 py-3 rounded-2xl flex items-center justify-between border ${
+                sickRows.length > 0
+                  ? 'bg-rose-950/25 border-rose-500/35'
+                  : 'bg-slate-900/70 border-slate-800'
+              }`}
+            >
+              <span
+                className={`text-xs font-bold flex items-center gap-1.5 ${
+                  sickRows.length > 0 ? 'text-rose-300' : 'text-slate-400'
+                }`}
+              >
                 <span>🏥</span>
                 <span>{t('admin.leaveCardSick')}</span>
               </span>
-              <span className="text-xs font-mono font-bold text-white">
+              <span
+                className={`text-xs font-mono font-bold ${
+                  sickRows.length > 0 ? 'text-white' : 'text-slate-500'
+                }`}
+              >
                 {sickRows.length} {t('admin.leaveDaysUnit')} • {sumHrs(sickRows)} {t('admin.hourUnit')}
               </span>
             </div>
-            <div className="bg-indigo-950/25 border border-indigo-500/30 px-4 py-3 rounded-2xl flex items-center justify-between">
-              <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
+            <div
+              className={`px-4 py-3 rounded-2xl flex items-center justify-between border ${
+                trainRows.length > 0
+                  ? 'bg-indigo-950/25 border-indigo-500/35'
+                  : 'bg-slate-900/70 border-slate-800'
+              }`}
+            >
+              <span
+                className={`text-xs font-bold flex items-center gap-1.5 ${
+                  trainRows.length > 0 ? 'text-indigo-300' : 'text-slate-400'
+                }`}
+              >
                 <span>🎓</span>
                 <span>{t('admin.leaveCardTraining')}</span>
               </span>
-              <span className="text-xs font-mono font-bold text-white">
+              <span
+                className={`text-xs font-mono font-bold ${
+                  trainRows.length > 0 ? 'text-white' : 'text-slate-500'
+                }`}
+              >
                 {trainRows.length} {t('admin.leaveDaysUnit')} • {sumHrs(trainRows)} {t('admin.hourUnit')}
               </span>
             </div>

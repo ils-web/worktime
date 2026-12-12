@@ -166,4 +166,69 @@ describe('PDF Report Service', () => {
     const headerStr = Buffer.from(pdfBytes.slice(0, 5)).toString();
     expect(headerStr).toContain('%PDF');
   });
+
+  it('includes vacation, sick leave, training summary breakdown and localizes offline notes in Hebrew PDF', async () => {
+    const mixedRows: ReportRow[] = [
+      {
+        empId: 'EMP_001',
+        name: 'אנדרי פטריקייב',
+        date: '2026-11-24',
+        firstIn: '06:49',
+        lastOut: '16:02',
+        grossHours: 9.2,
+        lunchDeducted: 0.5,
+        netHours: 8.7,
+        nightHours: 0,
+        saturdayHours: 0,
+        overtimeHours: 0,
+        notes: 'Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)',
+        entryType: 'shift',
+      },
+      {
+        empId: 'EMP_001',
+        name: 'אנדרי פטריקייב',
+        date: '2026-11-25',
+        firstIn: '—',
+        lastOut: '—',
+        grossHours: 8.0,
+        lunchDeducted: 0,
+        netHours: 8.0,
+        nightHours: 0,
+        saturdayHours: 0,
+        overtimeHours: 0,
+        notes: 'День обучения',
+        isManual: true,
+        entryType: 'training',
+      },
+      {
+        empId: 'EMP_001',
+        name: 'אנדרי פטריקייב',
+        date: '2026-11-26',
+        firstIn: '—',
+        lastOut: '—',
+        grossHours: 8.0,
+        lunchDeducted: 0,
+        netHours: 8.0,
+        nightHours: 0,
+        saturdayHours: 0,
+        overtimeHours: 0,
+        notes: 'Больничный',
+        isManual: true,
+        entryType: 'sick',
+      },
+    ];
+
+    const pdfBytes = await generatePdfReport(
+      mixedRows,
+      'naot ha tichon',
+      '01/11/2026 - 30/11/2026',
+      null,
+      'he',
+      'אנדרי פטריקייב'
+    );
+
+    expect(pdfBytes).toBeInstanceOf(Uint8Array);
+    expect(pdfBytes.length).toBeGreaterThan(10000);
+    expect(Buffer.from(pdfBytes.slice(0, 5)).toString()).toContain('%PDF');
+  });
 });

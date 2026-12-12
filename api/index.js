@@ -97293,6 +97293,34 @@ function localizeSystemNote(noteText, lang = "he") {
       if (targetLang === "ar") return "\u064A\u0648\u0645 \u062A\u062F\u0631\u064A\u0628";
       return "Training Day";
     }
+    const isOfflineClockIn = part.startsWith("\u0412\u0445\u043E\u0434 \u0432 \u043E\u0444\u043B\u0430\u0439\u043D-\u0437\u043E\u043D\u0435") || part.startsWith("Offline zone clock-in") || part.startsWith("\u05DB\u05E0\u05D9\u05E1\u05D4 \u05D1\u05D0\u05D6\u05D5\u05E8 \u05DC\u05DC\u05D0 \u05E7\u05DC\u05D9\u05D8\u05D4") || part.startsWith("\u062F\u062E\u0648\u0644 \u0641\u064A \u0645\u0646\u0637\u0642\u0629 \u0628\u062F\u0648\u0646 \u062A\u063A\u0637\u064A\u0629");
+    if (isOfflineClockIn) {
+      const isUnderground = part.includes("\u043F\u043E\u0434\u0437\u0435\u043C\u043D\u044B\u0439") || part.includes("GPS") || part.includes("underground") || part.includes("\u05D7\u05E0\u05D9\u05D5\u05DF") || part.includes("\u0645\u0648\u0642\u0641");
+      if (isUnderground) {
+        if (targetLang === "ru") return "\u0412\u0445\u043E\u0434 \u0432 \u043E\u0444\u043B\u0430\u0439\u043D-\u0437\u043E\u043D\u0435 (\u043F\u043E\u0434\u0437\u0435\u043C\u043D\u044B\u0439 \u043F\u0430\u0440\u043A\u0438\u043D\u0433 / \u0441\u043B\u0430\u0431\u044B\u0439 \u0441\u0438\u0433\u043D\u0430\u043B GPS)";
+        if (targetLang === "he") return "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05D1\u05D0\u05D6\u05D5\u05E8 \u05DC\u05DC\u05D0 \u05E7\u05DC\u05D9\u05D8\u05D4 (\u05D7\u05E0\u05D9\u05D5\u05DF \u05EA\u05EA-\u05E7\u05E8\u05E7\u05E2\u05D9 / \u05D0\u05D5\u05EA GPS \u05D7\u05DC\u05E9)";
+        if (targetLang === "ar") return "\u062F\u062E\u0648\u0644 \u0641\u064A \u0645\u0646\u0637\u0642\u0629 \u0628\u062F\u0648\u0646 \u062A\u063A\u0637\u064A\u0629 (\u0645\u0648\u0642\u0641 \u062A\u062D\u062A \u0627\u0644\u0623\u0631\u0636 / \u0625\u0634\u0627\u0631\u0629 GPS \u0636\u0639\u064A\u0641\u0629)";
+        return "Offline zone clock-in (underground parking / weak GPS)";
+      }
+      if (targetLang === "ru") return "\u0412\u0445\u043E\u0434 \u0432 \u043E\u0444\u043B\u0430\u0439\u043D-\u0437\u043E\u043D\u0435 (\u0441\u043B\u0430\u0431\u044B\u0439 \u0441\u0438\u0433\u043D\u0430\u043B)";
+      if (targetLang === "he") return "\u05DB\u05E0\u05D9\u05E1\u05D4 \u05D1\u05D0\u05D6\u05D5\u05E8 \u05DC\u05DC\u05D0 \u05E7\u05DC\u05D9\u05D8\u05D4 (\u05D0\u05D5\u05EA \u05D7\u05DC\u05E9)";
+      if (targetLang === "ar") return "\u062F\u062E\u0648\u0644 \u0641\u064A \u0645\u0646\u0637\u0642\u0629 \u0628\u062F\u0648\u0646 \u062A\u063A\u0637\u064A\u0629 (\u0625\u0634\u0627\u0631\u0629 \u0636\u0639\u064A\u0641\u0629)";
+      return "Offline zone clock-in (weak signal)";
+    }
+    const isOfflineShiftExpense = part === "\u0420\u0430\u0441\u0445\u043E\u0434 \u0441\u043E \u0441\u043C\u0435\u043D\u044B (\u043E\u0444\u043B\u0430\u0439\u043D)" || part === "Shift expense (offline)" || part === "\u05D4\u05D5\u05E6\u05D0\u05D4 \u05D1\u05DE\u05E9\u05DE\u05E8\u05EA (\u05D0\u05D5\u05E4\u05DC\u05D9\u05D9\u05DF)" || part === "\u0645\u0635\u0631\u0648\u0641 \u0648\u0631\u062F\u064A\u0629 (\u0628\u062F\u0648\u0646 \u0627\u062A\u0635\u0627\u0644)";
+    if (isOfflineShiftExpense) {
+      if (targetLang === "ru") return "\u0420\u0430\u0441\u0445\u043E\u0434 \u0441\u043E \u0441\u043C\u0435\u043D\u044B (\u043E\u0444\u043B\u0430\u0439\u043D)";
+      if (targetLang === "he") return "\u05D4\u05D5\u05E6\u05D0\u05D4 \u05D1\u05DE\u05E9\u05DE\u05E8\u05EA (\u05D0\u05D5\u05E4\u05DC\u05D9\u05D9\u05DF)";
+      if (targetLang === "ar") return "\u0645\u0635\u0631\u0648\u0641 \u0648\u0631\u062F\u064A\u0629 (\u0628\u062F\u0648\u0646 \u0627\u062A\u0635\u0627\u0644)";
+      return "Shift expense (offline)";
+    }
+    const isShiftExpense = part === "\u0420\u0430\u0441\u0445\u043E\u0434 \u0441\u043E \u0441\u043C\u0435\u043D\u044B" || part === "Shift expense" || part === "\u05D4\u05D5\u05E6\u05D0\u05D4 \u05D1\u05DE\u05E9\u05DE\u05E8\u05EA" || part === "\u0645\u0635\u0631\u0648\u0641 \u0648\u0631\u062F\u064A\u0629";
+    if (isShiftExpense) {
+      if (targetLang === "ru") return "\u0420\u0430\u0441\u0445\u043E\u0434 \u0441\u043E \u0441\u043C\u0435\u043D\u044B";
+      if (targetLang === "he") return "\u05D4\u05D5\u05E6\u05D0\u05D4 \u05D1\u05DE\u05E9\u05DE\u05E8\u05EA";
+      if (targetLang === "ar") return "\u0645\u0635\u0631\u0648\u0641 \u0648\u0631\u062F\u064A\u0629";
+      return "Shift expense";
+    }
     return part;
   });
   return localizedParts.join(" \u2022 ");
@@ -97404,6 +97432,11 @@ var CSV_TRANSLATIONS = {
   he: {
     reportTitle: "\u05D3\u05D5\u05D7 \u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05DB\u05D7\u05D5\u05EA - \u05D7\u05D1\u05E8\u05D4",
     totalLabel: '\u05E1\u05D4"\u05DB',
+    workedShiftsLabel: "\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4",
+    vacationLabel: "\u05D9\u05DE\u05D9 \u05D7\u05D5\u05E4\u05E9\u05D4",
+    sickLabel: "\u05D9\u05DE\u05D9 \u05DE\u05D7\u05DC\u05D4",
+    trainingLabel: "\u05D9\u05DE\u05D9 \u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA",
+    daysUnit: "\u05D9\u05DE\u05D9\u05DD",
     headers: [
       "\u05E7\u05D5\u05D3 \u05E2\u05D5\u05D1\u05D3",
       "\u05E9\u05DD \u05E2\u05D5\u05D1\u05D3",
@@ -97425,6 +97458,11 @@ var CSV_TRANSLATIONS = {
   ru: {
     reportTitle: "\u041E\u0442\u0447\u0435\u0442 \u043F\u043E \u0447\u0430\u0441\u0430\u043C \u043A\u043E\u043C\u043F\u0430\u043D\u0438\u0438",
     totalLabel: "\u0418\u0422\u041E\u0413\u041E",
+    workedShiftsLabel: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u0441\u043C\u0435\u043D\u044B",
+    vacationLabel: "\u0414\u043D\u0438 \u043E\u0442\u043F\u0443\u0441\u043A\u0430",
+    sickLabel: "\u0411\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u044B\u0435 \u0434\u043D\u0438",
+    trainingLabel: "\u0414\u043D\u0438 \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F",
+    daysUnit: "\u0434\u043D.",
     headers: [
       "ID \u0421\u043E\u0442\u0440\u0443\u0434\u043D\u0438\u043A\u0430",
       "\u0418\u043C\u044F",
@@ -97446,6 +97484,11 @@ var CSV_TRANSLATIONS = {
   en: {
     reportTitle: "Company Attendance Report",
     totalLabel: "TOTAL",
+    workedShiftsLabel: "Worked Shifts",
+    vacationLabel: "Vacation Days",
+    sickLabel: "Sick Days",
+    trainingLabel: "Training Days",
+    daysUnit: "days",
     headers: [
       "Employee ID",
       "Employee Name",
@@ -97467,6 +97510,11 @@ var CSV_TRANSLATIONS = {
   ar: {
     reportTitle: "\u062A\u0642\u0631\u064A\u0631 \u0633\u0627\u0639\u0627\u062A \u062D\u0636\u0648\u0631 \u0627\u0644\u0634\u0631\u0643\u0629",
     totalLabel: "\u0627\u0644\u0645\u062C\u0645\u0648\u0639",
+    workedShiftsLabel: "\u0648\u0631\u062F\u064A\u0627\u062A \u0627\u0644\u0639\u0645\u0644",
+    vacationLabel: "\u0623\u064A\u0627\u0645 \u0627\u0644\u0625\u062C\u0627\u0632\u0629",
+    sickLabel: "\u0623\u064A\u0627\u0645 \u0627\u0644\u0645\u0631\u0636",
+    trainingLabel: "\u0623\u064A\u0627\u0645 \u0627\u0644\u062A\u062F\u0631\u064A\u0628",
+    daysUnit: "\u0623\u064A\u0627\u0645",
     headers: [
       "\u0645\u0639\u0631\u0641 \u0627\u0644\u0645\u0648\u0638\u0641",
       "\u0627\u0633\u0645 \u0627\u0644\u0645\u0648\u0638\u0641",
@@ -97554,6 +97602,32 @@ function generateCsvReport(rows, clientName, lang = "he") {
       '""'
     ].join(",");
     csvRows.push(totalRow);
+    const shiftRows = rows.filter((r) => !r.entryType || r.entryType === "shift");
+    const vacRows = rows.filter((r) => r.entryType === "vacation");
+    const sickRows = rows.filter((r) => r.entryType === "sick");
+    const trainRows = rows.filter((r) => r.entryType === "training");
+    const buildBreakdownCsvRow = (label, count, hrs) => [
+      escapeCsvCell(label),
+      '""',
+      escapeCsvCell(`${count} ${dict.daysUnit}`),
+      '""',
+      '""',
+      '""',
+      hrs.toFixed(2),
+      "0.00",
+      hrs.toFixed(2),
+      "0.00",
+      "0.00",
+      "0.00",
+      "0.00",
+      "0.00",
+      '""'
+    ].join(",");
+    const sumNet = (arr) => arr.reduce((a, r) => a + (r.netHours || 0), 0);
+    csvRows.push(buildBreakdownCsvRow(dict.workedShiftsLabel, shiftRows.length, sumNet(shiftRows)));
+    csvRows.push(buildBreakdownCsvRow(dict.vacationLabel, vacRows.length, sumNet(vacRows)));
+    csvRows.push(buildBreakdownCsvRow(dict.sickLabel, sickRows.length, sumNet(sickRows)));
+    csvRows.push(buildBreakdownCsvRow(dict.trainingLabel, trainRows.length, sumNet(trainRows)));
   }
   return BOM + `${escapeCsvCell(`${dict.reportTitle}: ${clientName}`)}
 ` + header + "\n" + csvRows.join("\n");
@@ -97626,6 +97700,12 @@ var LOCALES = {
     summaryNight: "\u05E9\u05E2\u05D5\u05EA \u05DC\u05D9\u05DC\u05D4",
     summarySat: "\u05E9\u05E2\u05D5\u05EA \u05E9\u05D1\u05EA",
     summaryOvertime: "\u05E9\u05E2\u05D5\u05EA \u05E0\u05D5\u05E1\u05E4\u05D5\u05EA",
+    workedShiftsBoxLabel: "\u05DE\u05E9\u05DE\u05E8\u05D5\u05EA \u05E2\u05D1\u05D5\u05D3\u05D4",
+    vacationBoxLabel: "\u05D9\u05DE\u05D9 \u05D7\u05D5\u05E4\u05E9\u05D4",
+    sickBoxLabel: "\u05D9\u05DE\u05D9 \u05DE\u05D7\u05DC\u05D4",
+    trainingBoxLabel: "\u05D9\u05DE\u05D9 \u05D4\u05E9\u05EA\u05DC\u05DE\u05D5\u05EA",
+    daysUnit: "\u05D9\u05DE\u05D9\u05DD",
+    totalRowLabel: '\u05E1\u05D4"\u05DB',
     page: "\u05E2\u05DE\u05D5\u05D3",
     of: "\u05DE\u05EA\u05D5\u05DA",
     noData: "\u05D0\u05D9\u05DF \u05E0\u05EA\u05D5\u05E0\u05D9\u05DD \u05DC\u05EA\u05E7\u05D5\u05E4\u05D4 \u05E9\u05E0\u05D1\u05D7\u05E8\u05D4",
@@ -97661,6 +97741,12 @@ var LOCALES = {
     summaryNight: "\u041D\u043E\u0447\u043D\u044B\u0435",
     summarySat: "\u0421\u0443\u0431\u0431\u043E\u0442\u0430",
     summaryOvertime: "\u0421\u0432\u0435\u0440\u0445\u0443\u0440\u043E\u0447\u043D\u044B\u0435",
+    workedShiftsBoxLabel: "\u0420\u0430\u0431\u043E\u0447\u0438\u0435 \u0441\u043C\u0435\u043D\u044B",
+    vacationBoxLabel: "\u0414\u043D\u0438 \u043E\u0442\u043F\u0443\u0441\u043A\u0430",
+    sickBoxLabel: "\u0411\u043E\u043B\u044C\u043D\u0438\u0447\u043D\u044B\u0435 \u0434\u043D\u0438",
+    trainingBoxLabel: "\u0414\u043D\u0438 \u043E\u0431\u0443\u0447\u0435\u043D\u0438\u044F",
+    daysUnit: "\u0434\u043D.",
+    totalRowLabel: "\u0418\u0422\u041E\u0413\u041E",
     page: "\u0421\u0442\u0440.",
     of: "\u0438\u0437",
     noData: "\u041D\u0435\u0442 \u0437\u0430\u043F\u0438\u0441\u0435\u0439 \u0437\u0430 \u0432\u044B\u0431\u0440\u0430\u043D\u043D\u044B\u0439 \u043F\u0435\u0440\u0438\u043E\u0434",
@@ -97696,6 +97782,12 @@ var LOCALES = {
     summaryNight: "Night",
     summarySat: "Saturday",
     summaryOvertime: "Overtime",
+    workedShiftsBoxLabel: "Worked Shifts",
+    vacationBoxLabel: "Vacation Days",
+    sickBoxLabel: "Sick Days",
+    trainingBoxLabel: "Training Days",
+    daysUnit: "days",
+    totalRowLabel: "TOTAL",
     page: "Page",
     of: "of",
     noData: "No records found for the selected period",
@@ -97750,6 +97842,27 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
   const totalNight = rows.reduce((acc, r) => acc + (r.nightHours || 0), 0);
   const totalSat = rows.reduce((acc, r) => acc + (r.saturdayHours || 0), 0);
   const totalOt = rows.reduce((acc, r) => acc + (r.overtimeHours || 0), 0);
+  const totalOt125 = rows.reduce((acc, r) => {
+    const ot125 = r.overtime125Hours ?? Math.round(Math.min(2, r.overtimeHours || 0) * 100) / 100;
+    return acc + ot125;
+  }, 0);
+  const totalOt150 = rows.reduce((acc, r) => {
+    const ot125 = r.overtime125Hours ?? Math.round(Math.min(2, r.overtimeHours || 0) * 100) / 100;
+    const ot150 = r.overtime150Hours ?? Math.max(0, Math.round(((r.overtimeHours || 0) - ot125) * 100) / 100);
+    return acc + ot150;
+  }, 0);
+  const shiftRows = rows.filter((r) => !r.entryType || r.entryType === "shift");
+  const vacationRows = rows.filter((r) => r.entryType === "vacation");
+  const sickRows = rows.filter((r) => r.entryType === "sick");
+  const trainingRows = rows.filter((r) => r.entryType === "training");
+  const shiftCount = shiftRows.length;
+  const shiftNetHours = shiftRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
+  const vacationDays = vacationRows.length;
+  const vacationHours = vacationRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
+  const sickDays = sickRows.length;
+  const sickHours = sickRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
+  const trainingDays = trainingRows.length;
+  const trainingHours = trainingRows.reduce((acc, r) => acc + (r.netHours || 0), 0);
   const uniqueEmployees = Array.from(new Set(rows.map((r) => r.name))).filter(Boolean);
   const singleEmployeeName = employeeName || (uniqueEmployees.length === 1 ? uniqueEmployees[0] : null);
   const renderCols = [];
@@ -97854,7 +97967,7 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
         color: (0, import_pdf_lib.rgb)(0.25, 0.9, 0.55)
         // emerald accent for the worker name
       });
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -97873,7 +97986,7 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
         font: fontBold,
         color: (0, import_pdf_lib.rgb)(1, 1, 1)
       });
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -97914,7 +98027,7 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
         font: fontBold,
         color: (0, import_pdf_lib.rgb)(0.25, 0.9, 0.55)
       });
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -97933,7 +98046,7 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
         font: fontBold,
         color: (0, import_pdf_lib.rgb)(1, 1, 1)
       });
-      const shiftsText = formatBidiText(`${t.shiftsLabel} ${rows.length}`);
+      const shiftsText = formatBidiText(`${t.shiftsLabel} ${shiftCount}`);
       const shiftsW = font.widthOfTextAtSize(shiftsText, 9);
       page.drawText(shiftsText, {
         x: col2Right - shiftsW,
@@ -98016,7 +98129,78 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
       color: box.textCol
     });
   }
-  y -= boxHeight + 14;
+  y -= boxHeight + 8;
+  const formatLeaveCardVal = (days, hrs) => isRtl ? `${t.daysUnit}: ${days} (${hrs.toFixed(1)} ${t.hoursUnit})` : `${days} ${t.daysUnit} (${hrs.toFixed(1)} ${t.hoursUnit})`;
+  const formatShiftsCardVal = (cnt, hrs) => isRtl ? `${t.shiftsLabel} ${cnt} (${hrs.toFixed(1)} ${t.hoursUnit})` : `${cnt} (${hrs.toFixed(1)} ${t.hoursUnit})`;
+  const leaveBoxes = [
+    {
+      label: t.workedShiftsBoxLabel,
+      value: formatShiftsCardVal(shiftCount, shiftNetHours),
+      bg: (0, import_pdf_lib.rgb)(0.95, 0.97, 0.96),
+      border: (0, import_pdf_lib.rgb)(0.75, 0.86, 0.8),
+      textCol: (0, import_pdf_lib.rgb)(0.12, 0.42, 0.25),
+      active: shiftCount > 0
+    },
+    {
+      label: t.vacationBoxLabel,
+      value: formatLeaveCardVal(vacationDays, vacationHours),
+      bg: vacationDays > 0 ? (0, import_pdf_lib.rgb)(0.93, 0.97, 1) : (0, import_pdf_lib.rgb)(0.97, 0.98, 0.99),
+      border: vacationDays > 0 ? (0, import_pdf_lib.rgb)(0.55, 0.78, 0.96) : (0, import_pdf_lib.rgb)(0.88, 0.9, 0.94),
+      textCol: vacationDays > 0 ? (0, import_pdf_lib.rgb)(0.08, 0.42, 0.75) : (0, import_pdf_lib.rgb)(0.5, 0.55, 0.65),
+      active: vacationDays > 0
+    },
+    {
+      label: t.sickBoxLabel,
+      value: formatLeaveCardVal(sickDays, sickHours),
+      bg: sickDays > 0 ? (0, import_pdf_lib.rgb)(1, 0.94, 0.95) : (0, import_pdf_lib.rgb)(0.97, 0.98, 0.99),
+      border: sickDays > 0 ? (0, import_pdf_lib.rgb)(0.94, 0.65, 0.7) : (0, import_pdf_lib.rgb)(0.88, 0.9, 0.94),
+      textCol: sickDays > 0 ? (0, import_pdf_lib.rgb)(0.75, 0.18, 0.28) : (0, import_pdf_lib.rgb)(0.5, 0.55, 0.65),
+      active: sickDays > 0
+    },
+    {
+      label: t.trainingBoxLabel,
+      value: formatLeaveCardVal(trainingDays, trainingHours),
+      bg: trainingDays > 0 ? (0, import_pdf_lib.rgb)(0.95, 0.94, 1) : (0, import_pdf_lib.rgb)(0.97, 0.98, 0.99),
+      border: trainingDays > 0 ? (0, import_pdf_lib.rgb)(0.72, 0.68, 0.95) : (0, import_pdf_lib.rgb)(0.88, 0.9, 0.94),
+      textCol: trainingDays > 0 ? (0, import_pdf_lib.rgb)(0.35, 0.24, 0.75) : (0, import_pdf_lib.rgb)(0.5, 0.55, 0.65),
+      active: trainingDays > 0
+    }
+  ];
+  const leaveBoxGap = 8;
+  const leaveBoxWidth = (totalTableWidth - (leaveBoxes.length - 1) * leaveBoxGap) / leaveBoxes.length;
+  const leaveBoxHeight = 25;
+  for (let li = 0; li < leaveBoxes.length; li++) {
+    const lBox = leaveBoxes[li];
+    const lx = isRtl ? startX + totalTableWidth - (li + 1) * leaveBoxWidth - li * leaveBoxGap : startX + li * (leaveBoxWidth + leaveBoxGap);
+    page.drawRectangle({
+      x: lx,
+      y: y - leaveBoxHeight + 8,
+      width: leaveBoxWidth,
+      height: leaveBoxHeight,
+      color: lBox.bg,
+      borderColor: lBox.border,
+      borderWidth: lBox.active ? 0.9 : 0.5
+    });
+    const safeLabel = formatBidiText(lBox.label);
+    const safeVal = formatBidiText(lBox.value);
+    const lblW = font.widthOfTextAtSize(safeLabel, 7);
+    const valW = fontBold.widthOfTextAtSize(safeVal, 8.5);
+    page.drawText(safeLabel, {
+      x: lx + (leaveBoxWidth - lblW) / 2,
+      y: y + 10,
+      size: 7,
+      font,
+      color: (0, import_pdf_lib.rgb)(0.42, 0.47, 0.57)
+    });
+    page.drawText(safeVal, {
+      x: lx + (leaveBoxWidth - valW) / 2,
+      y: y - 0.5,
+      size: 8.5,
+      font: fontBold,
+      color: lBox.textCol
+    });
+  }
+  y -= leaveBoxHeight + 12;
   const drawTableHeader = (targetPage, currentY) => {
     targetPage.drawRectangle({
       x: startX,
@@ -98206,6 +98390,110 @@ async function generatePdfReport(rows, clientName, periodTitle, _logoUrl, lang =
       }
     }
     y -= rowHeight;
+  }
+  if (displayRows.length > 0) {
+    if (y < 44) {
+      page = pdfDoc.addPage([pageWidth, pageHeight]);
+      currentPageIndex++;
+      pages.push(page);
+      y = pageHeight - 45;
+      drawTableHeader(page, y);
+      y -= 18;
+    }
+    const totalRowHeight = 18;
+    page.drawRectangle({
+      x: startX,
+      y: y - 5,
+      width: totalTableWidth,
+      height: totalRowHeight,
+      color: (0, import_pdf_lib.rgb)(0.92, 0.95, 0.97),
+      borderColor: (0, import_pdf_lib.rgb)(0.72, 0.78, 0.86),
+      borderWidth: 0.8
+    });
+    const summaryNoteParts = [];
+    if (vacationDays > 0) {
+      summaryNoteParts.push(
+        isRtl ? `${t.vacationBoxLabel}: ${vacationDays} (${vacationHours.toFixed(1)})` : `${t.vacationBoxLabel}: ${vacationDays} (${vacationHours.toFixed(1)} ${t.hoursUnit})`
+      );
+    }
+    if (sickDays > 0) {
+      summaryNoteParts.push(
+        isRtl ? `${t.sickBoxLabel}: ${sickDays} (${sickHours.toFixed(1)})` : `${t.sickBoxLabel}: ${sickDays} (${sickHours.toFixed(1)} ${t.hoursUnit})`
+      );
+    }
+    if (trainingDays > 0) {
+      summaryNoteParts.push(
+        isRtl ? `${t.trainingBoxLabel}: ${trainingDays} (${trainingHours.toFixed(1)})` : `${t.trainingBoxLabel}: ${trainingDays} (${trainingHours.toFixed(1)} ${t.hoursUnit})`
+      );
+    }
+    const bottomNotesSummary = summaryNoteParts.join(" \u2022 ");
+    for (const rCol of renderCols) {
+      let rawVal = "";
+      let cellColor = (0, import_pdf_lib.rgb)(0.1, 0.14, 0.22);
+      switch (rCol.def.key) {
+        case "date":
+          rawVal = t.totalRowLabel;
+          break;
+        case "dayOfWeek":
+          rawVal = `${shiftCount}`;
+          break;
+        case "grossHours":
+          rawVal = totalGross.toFixed(2);
+          break;
+        case "lunchDeducted":
+          rawVal = totalLunch.toFixed(2);
+          if (totalLunch > 0) cellColor = (0, import_pdf_lib.rgb)(0.7, 0.2, 0.2);
+          break;
+        case "netHours":
+          rawVal = totalNet.toFixed(2);
+          cellColor = (0, import_pdf_lib.rgb)(0.06, 0.5, 0.25);
+          break;
+        case "nightHours":
+          rawVal = totalNight.toFixed(2);
+          break;
+        case "saturdayHours":
+          rawVal = totalSat.toFixed(2);
+          break;
+        case "overtimeHours":
+          rawVal = totalOt.toFixed(2);
+          break;
+        case "overtime125Hours":
+          rawVal = totalOt125.toFixed(2);
+          break;
+        case "overtime150Hours":
+          rawVal = totalOt150.toFixed(2);
+          break;
+        case "notes":
+          rawVal = bottomNotesSummary;
+          cellColor = (0, import_pdf_lib.rgb)(0.25, 0.3, 0.42);
+          break;
+        default:
+          rawVal = "";
+      }
+      if (!rawVal) continue;
+      const fontSize = 7.5;
+      const maxW = rCol.width - 8;
+      const truncated = truncateToWidth(rawVal, maxW, fontBold, fontSize);
+      const cellText = formatBidiText(truncated);
+      if (!cellText.trim()) continue;
+      const textW = fontBold.widthOfTextAtSize(cellText, fontSize);
+      let textX;
+      if (rCol.def.align === "center") {
+        textX = rCol.x + (rCol.width - textW) / 2;
+      } else if (rCol.def.align === "right" || isRtl) {
+        textX = rCol.x + rCol.width - 5 - textW;
+      } else {
+        textX = rCol.x + 5;
+      }
+      page.drawText(cellText, {
+        x: textX,
+        y: y + 0.5,
+        size: fontSize,
+        font: fontBold,
+        color: cellColor
+      });
+    }
+    y -= totalRowHeight;
   }
   const totalPages = pages.length;
   for (let pIdx = 0; pIdx < totalPages; pIdx++) {

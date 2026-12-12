@@ -453,6 +453,16 @@ describe('Billing Rules', () => {
     expect(localizeSystemNote('Отпуск • Ежегодный', 'he')).toBe('חופשה • Ежегодный');
     expect(localizeSystemNote('Больничный', 'en')).toBe('Sick Leave');
     expect(localizeSystemNote('День обучения • Safety', 'he')).toBe('השתלמות • Safety');
+    expect(
+      localizeSystemNote('Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)', 'he')
+    ).toBe('כניסה באזור ללא קליטה (חניון תת-קרקעי / אות GPS חלש)');
+    expect(localizeSystemNote('Вход в офлайн-зоне (слабый сигнал)', 'he')).toBe(
+      'כניסה באזור ללא קליטה (אות חלש)'
+    );
+    expect(localizeSystemNote('Вход в офлайн-зоне (слабый сигнал)', 'en')).toBe(
+      'Offline zone clock-in (weak signal)'
+    );
+    expect(isSystemGpsNote('Вход в офлайн-зоне (подземный паркинг / слабый сигнал GPS)')).toBe(true);
     expect(isSystemGpsNote('Отпуск')).toBe(true);
     expect(isSystemGpsNote('Просто комментарий')).toBe(false);
   });
