@@ -386,6 +386,16 @@ export function WorkerAppPage() {
   const [showClockInConfirm, setShowClockInConfirm] = useState(false);
   const [showClockOutConfirm, setShowClockOutConfirm] = useState(false);
   const [showShiftCompleteModal, setShowShiftCompleteModal] = useState(false);
+  const shiftCompleteOpenedAtRef = useRef<number>(0);
+  const openShiftCompleteModal = () => {
+    shiftCompleteOpenedAtRef.current = Date.now();
+    setShowShiftCompleteModal(true);
+  };
+  const closeShiftCompleteModal = () => {
+    // Ignore mobile ghost taps / accidental double-taps immediately after sliding to confirm
+    if (Date.now() - shiftCompleteOpenedAtRef.current < 800) return;
+    setShowShiftCompleteModal(false);
+  };
   const [scheduledEndTime, setScheduledEndTime] = useState<string | null>(null);
   const [showAutoCloseAlert, setShowAutoCloseAlert] = useState(false);
   const [autoCloseReason, setAutoCloseReason] = useState<'SCHEDULE' | 'STRICT_GPS' | null>(null);
@@ -397,7 +407,40 @@ export function WorkerAppPage() {
     isCallout?: boolean;
     sessionIndex?: number;
     dayTotalNetHours?: number;
-  } | null>(null);
+  } | null>(() => {
+    try {
+      if (!empId) return null;
+      const raw = sessionStorage.getItem(`wt_last_shift_summary_${empId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.savedAt && Date.now() - parsed.savedAt < 10 * 60 * 1000 && parsed.summary) {
+        return parsed.summary;
+      }
+    } catch {}
+    return null;
+  });
+
+  const saveCompletedShiftSummary = (summary: {
+    hours: number;
+    minutes: number;
+    text: string;
+    isCallout?: boolean;
+    sessionIndex?: number;
+    dayTotalNetHours?: number;
+  } | null) => {
+    setCompletedShiftSummary(summary);
+    try {
+      if (!empId) return;
+      if (summary) {
+        sessionStorage.setItem(
+          `wt_last_shift_summary_${empId}`,
+          JSON.stringify({ savedAt: Date.now(), summary })
+        );
+      } else {
+        sessionStorage.removeItem(`wt_last_shift_summary_${empId}`);
+      }
+    } catch {}
+  };
 
   // Auto-dismiss confirmation modals after 15 seconds of inactivity (anti-pocket safety)
   useEffect(() => {
@@ -978,6 +1021,7 @@ export function WorkerAppPage() {
 
       if (action === 'CLOCK_IN') {
         setShowClockInConfirm(false);
+        saveCompletedShiftSummary(null);
         if (options?.isAuto && activeEval?.targetName && previousExitedSite && activeEval.targetName !== previousExitedSite) {
           setShowAutoCloseAlert(false);
           playAlertChime();
@@ -990,12 +1034,12 @@ export function WorkerAppPage() {
         }
       } else if (action === 'CLOCK_OUT') {
         const msg = formatWorkedMessage(fallbackH, fallbackM, i18n.language);
-        setCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
+        saveCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
         setShowClockOutConfirm(false);
-        setShowShiftCompleteModal(true);
+        openShiftCompleteModal();
       } else if (action === 'AUTO_EXIT') {
         const msg = formatWorkedMessage(fallbackH, fallbackM, i18n.language);
-        setCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
+        saveCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
         setShowAutoCloseAlert(true);
       }
 
@@ -1043,6 +1087,7 @@ export function WorkerAppPage() {
 
         if (action === 'CLOCK_IN') {
           setShowClockInConfirm(false);
+          saveCompletedShiftSummary(null);
           if (res.siteTransition) {
             setShowAutoCloseAlert(false);
             playAlertChime();
@@ -1058,7 +1103,7 @@ export function WorkerAppPage() {
           const h = res.todaySummary?.hours ?? fallbackH;
           const m = res.todaySummary?.minutes ?? fallbackM;
           const msg = formatWorkedMessage(h, m, i18n.language);
-          setCompletedShiftSummary({
+          saveCompletedShiftSummary({
             hours: h,
             minutes: m,
             text: msg,
@@ -1067,13 +1112,13 @@ export function WorkerAppPage() {
             dayTotalNetHours: res.todaySummary?.dayTotalNetHours,
           });
           setShowClockOutConfirm(false);
-          setShowShiftCompleteModal(true);
+          openShiftCompleteModal();
           fetchProfile();
         } else if (action === 'AUTO_EXIT') {
           const h = res.todaySummary?.hours ?? fallbackH;
           const m = res.todaySummary?.minutes ?? fallbackM;
           const msg = formatWorkedMessage(h, m, i18n.language);
-          setCompletedShiftSummary({
+          saveCompletedShiftSummary({
             hours: h,
             minutes: m,
             text: msg,
@@ -1135,12 +1180,12 @@ export function WorkerAppPage() {
           }
         } else if (action === 'CLOCK_OUT') {
           const msg = formatWorkedMessage(fallbackH, fallbackM, i18n.language);
-          setCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
+          saveCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
           setShowClockOutConfirm(false);
-          setShowShiftCompleteModal(true);
+          openShiftCompleteModal();
         } else if (action === 'AUTO_EXIT') {
           const msg = formatWorkedMessage(fallbackH, fallbackM, i18n.language);
-          setCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
+          saveCompletedShiftSummary({ hours: fallbackH, minutes: fallbackM, text: msg });
           setShowAutoCloseAlert(true);
         }
 
@@ -1749,6 +1794,28 @@ export function WorkerAppPage() {
               </div>
             )}
 
+            {/* Completed Shift Worked Hours Summary Banner (remains readable on main screen) */}
+            {!status.isOnShift && completedShiftSummary && !showShiftCompleteModal && (
+              <div className="bg-emerald-950/60 border border-emerald-500/40 rounded-2xl p-3.5 mb-4 flex items-start justify-between gap-2 shadow-md">
+                <div className="flex items-start gap-2.5 text-xs text-emerald-100">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <div className="font-bold text-emerald-300">{t('worker.shiftCompleteTitle')}</div>
+                    <div className="font-semibold leading-relaxed text-white">
+                      {completedShiftSummary.text}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => saveCompletedShiftSummary(null)}
+                  className="text-emerald-300 hover:text-white font-bold px-1.5 text-base leading-none"
+                >
+                  ×
+                </button>
+              </div>
+            )}
+
             {/* Multi-Site Transit Resumed Notification Banner */}
             {transitBanner && (
               <div className="bg-cyan-950/70 border border-cyan-500/40 rounded-2xl p-3.5 mb-4 flex items-start justify-between gap-2 shadow-md">
@@ -2307,6 +2374,7 @@ export function WorkerAppPage() {
       <Modal
         isOpen={showClockOutConfirm}
         onClose={() => setShowClockOutConfirm(false)}
+        closeOnBackdrop={false}
         title={t('worker.confirmClockOutTitle')}
       >
         <div className="py-2 text-center space-y-4">
@@ -2371,7 +2439,8 @@ export function WorkerAppPage() {
       {/* 3. Modal: Shift Complete Celebration & Summary */}
       <Modal
         isOpen={showShiftCompleteModal}
-        onClose={() => setShowShiftCompleteModal(false)}
+        onClose={closeShiftCompleteModal}
+        closeOnBackdrop={false}
         title={t('worker.shiftCompleteTitle')}
       >
         <div className="py-3 text-center space-y-5">
@@ -2430,7 +2499,8 @@ export function WorkerAppPage() {
           </div>
 
           <button
-            onClick={() => setShowShiftCompleteModal(false)}
+            type="button"
+            onClick={closeShiftCompleteModal}
             className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-98 font-bold rounded-xl text-white transition text-sm shadow-lg shadow-emerald-600/30"
           >
             {t('worker.shiftCompleteOk')}
@@ -2442,6 +2512,7 @@ export function WorkerAppPage() {
       <Modal
         isOpen={showAutoCloseAlert}
         onClose={() => setShowAutoCloseAlert(false)}
+        closeOnBackdrop={false}
         title={
           autoCloseReason === 'STRICT_GPS'
             ? t('worker.strictGpsShiftExitTitle')
