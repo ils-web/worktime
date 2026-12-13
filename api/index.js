@@ -96610,6 +96610,11 @@ function verifySessionToken(token) {
   const secret = getJwtSecret();
   return import_jsonwebtoken.default.verify(token, secret);
 }
+var CLIENT_STATUS_CACHE_TTL_MS = 15e3;
+var clientStatusCache = /* @__PURE__ */ new Map();
+function invalidateClientAuthCache(clientId) {
+  clientStatusCache.delete(clientId);
+}
 async function authRequired(req, res, next) {
   let token;
   if (req.cookies && req.cookies["session"]) {
@@ -96630,15 +96635,33 @@ async function authRequired(req, res, next) {
     req.user = user;
     if (user.role === "client" || user.role === "foreman") {
       const clientId = user.clientId ?? user.id;
-      const client = await prisma.client.findUnique({
-        where: { id: clientId },
-        select: { isActive: true, trialEndsAt: true }
-      });
-      if (!client || !client.isActive) {
+      const now = Date.now();
+      let status = clientStatusCache.get(clientId);
+      if (!status || now > status.expiresAt) {
+        const client = await prisma.client.findUnique({
+          where: { id: clientId },
+          select: { isActive: true, trialEndsAt: true }
+        });
+        if (!client) {
+          clientStatusCache.delete(clientId);
+          res.status(403).json({ error: "Account is deactivated", errorCode: "ACCOUNT_DISABLED" });
+          return;
+        }
+        if (clientStatusCache.size > 1e3) {
+          clientStatusCache.clear();
+        }
+        status = {
+          isActive: client.isActive,
+          trialEndsAt: client.trialEndsAt,
+          expiresAt: now + CLIENT_STATUS_CACHE_TTL_MS
+        };
+        clientStatusCache.set(clientId, status);
+      }
+      if (!status.isActive) {
         res.status(403).json({ error: "Account is deactivated", errorCode: "ACCOUNT_DISABLED" });
         return;
       }
-      if (client.trialEndsAt && /* @__PURE__ */ new Date() > new Date(client.trialEndsAt)) {
+      if (status.trialEndsAt && /* @__PURE__ */ new Date() > new Date(status.trialEndsAt)) {
         res.status(403).json({ error: "Trial expired", errorCode: "TRIAL_EXPIRED" });
         return;
       }
@@ -96659,13 +96682,24 @@ function requireRole(...allowedRoles) {
 }
 
 // packages/api/src/middleware/rateLimit.ts
-var rateLimitMap = /* @__PURE__ */ new Map();
 function rateLimiter(options = {}) {
   const windowMs = options.windowMs ?? 60 * 1e3;
   const max = options.max ?? 15;
+  const maxEntries = options.maxEntries ?? 5e3;
+  const rateLimitMap = /* @__PURE__ */ new Map();
   return (req, res, next) => {
     const ip = req.ip || req.socket.remoteAddress || "unknown";
     const now = Date.now();
+    if (rateLimitMap.size > 500) {
+      for (const [key, rec] of rateLimitMap) {
+        if (now > rec.resetAt) {
+          rateLimitMap.delete(key);
+        }
+      }
+      if (rateLimitMap.size >= maxEntries) {
+        rateLimitMap.clear();
+      }
+    }
     const record = rateLimitMap.get(ip);
     if (!record || now > record.resetAt) {
       rateLimitMap.set(ip, { count: 1, resetAt: now + windowMs });
@@ -101405,7 +101439,7 @@ var contactSchema = external_exports.object({
   email: external_exports.string().email().optional().or(external_exports.literal("")),
   message: external_exports.string().optional()
 });
-publicRouter.post("/contact", async (req, res) => {
+publicRouter.post("/contact", rateLimiter({ max: 10, windowMs: 6e4 }), async (req, res) => {
   try {
     const data = contactSchema.parse(req.body);
     const contact = await prisma.contactRequest.create({
@@ -101433,7 +101467,7 @@ var registerSchema = external_exports.object({
   name: external_exports.string().min(2),
   phone: external_exports.string().optional()
 });
-publicRouter.post("/register", async (req, res) => {
+publicRouter.post("/register", rateLimiter({ max: 10, windowMs: 6e4 }), async (req, res) => {
   try {
     const data = registerSchema.parse(req.body);
     const existing = await prisma.client.findUnique({
@@ -101490,7 +101524,7 @@ publicRouter.post("/register", async (req, res) => {
     res.status(500).json({ error: "\u041E\u0448\u0438\u0431\u043A\u0430 \u0440\u0435\u0433\u0438\u0441\u0442\u0440\u0430\u0446\u0438\u0438" });
   }
 });
-publicRouter.get("/v1/payroll", async (req, res) => {
+publicRouter.get("/v1/payroll", rateLimiter({ max: 30, windowMs: 6e4 }), async (req, res) => {
   try {
     const apiKey = req.query["apiKey"] || req.headers["x-api-key"] || "";
     if (!apiKey || !apiKey.startsWith("tw_")) {
@@ -101498,6 +101532,7 @@ publicRouter.get("/v1/payroll", async (req, res) => {
       return;
     }
     const clients = await prisma.client.findMany({
+      where: { isActive: true },
       select: { id: true, name: true, taxId: true, defaultShifts: true }
     });
     const matchedClient = clients.find((c) => {
@@ -101658,6 +101693,7 @@ ownerRouter.post("/clients/:id/toggle", async (req, res) => {
       where: { id },
       data: { isActive: !client.isActive }
     });
+    invalidateClientAuthCache(id);
     res.json({ success: true, isActive: updated.isActive });
   } catch (err) {
     console.error("Owner toggle client error:", err);
@@ -101697,6 +101733,7 @@ ownerRouter.post("/clients/:id/tariff", async (req, res) => {
         ...trialEndsAt !== void 0 ? { trialEndsAt: trialEndsAt ? new Date(trialEndsAt) : null } : {}
       }
     });
+    invalidateClientAuthCache(id);
     res.json({ success: true, client: updated });
   } catch (err) {
     console.error("Owner update tariff error:", err);
@@ -103306,6 +103343,14 @@ webhookRouter.get("/simulate-payment", async (req, res) => {
 
 // packages/api/src/app.ts
 var app = (0, import_express8.default)();
+app.disable("x-powered-by");
+app.set("trust proxy", 1);
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "SAMEORIGIN");
+  res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  next();
+});
 var allowedOrigins = [
   "http://localhost:3000",
   "http://localhost:5173",
@@ -103325,7 +103370,7 @@ app.use(
   })
 );
 app.use((0, import_cookie_parser.default)());
-app.use(import_express8.default.json());
+app.use(import_express8.default.json({ limit: "1mb" }));
 app.use((req, _res, next) => {
   console.log(`[API] ${req.method} ${req.url}`);
   next();

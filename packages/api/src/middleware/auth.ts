@@ -44,6 +44,18 @@ export function extractSessionFromCookies(cookieHeader?: string): AuthUserSessio
   }
 }
 
+// Short-TTL in-memory cache for client active/trial status to avoid redundant DB lookups
+// on parallel dashboard queries while keeping deactivation near-instant (<= 15s).
+const CLIENT_STATUS_CACHE_TTL_MS = 15_000;
+const clientStatusCache = new Map<
+  string,
+  { isActive: boolean; trialEndsAt: Date | null; expiresAt: number }
+>();
+
+export function invalidateClientAuthCache(clientId: string) {
+  clientStatusCache.delete(clientId);
+}
+
 /**
  * Authentication Middleware:
  * Reads httpOnly session cookie (or Authorization header for API testing).
@@ -76,17 +88,37 @@ export async function authRequired(req: Request, res: Response, next: NextFuncti
     // Check if client/foreman and if account is active / trial not expired
     if (user.role === 'client' || user.role === 'foreman') {
       const clientId = user.clientId ?? user.id;
-      const client = await prisma.client.findUnique({
-        where: { id: clientId },
-        select: { isActive: true, trialEndsAt: true },
-      });
+      const now = Date.now();
+      let status = clientStatusCache.get(clientId);
+      if (!status || now > status.expiresAt) {
+        const client = await prisma.client.findUnique({
+          where: { id: clientId },
+          select: { isActive: true, trialEndsAt: true },
+        });
 
-      if (!client || !client.isActive) {
+        if (!client) {
+          clientStatusCache.delete(clientId);
+          res.status(403).json({ error: 'Account is deactivated', errorCode: 'ACCOUNT_DISABLED' });
+          return;
+        }
+
+        if (clientStatusCache.size > 1000) {
+          clientStatusCache.clear();
+        }
+        status = {
+          isActive: client.isActive,
+          trialEndsAt: client.trialEndsAt,
+          expiresAt: now + CLIENT_STATUS_CACHE_TTL_MS,
+        };
+        clientStatusCache.set(clientId, status);
+      }
+
+      if (!status.isActive) {
         res.status(403).json({ error: 'Account is deactivated', errorCode: 'ACCOUNT_DISABLED' });
         return;
       }
 
-      if (client.trialEndsAt && new Date() > new Date(client.trialEndsAt)) {
+      if (status.trialEndsAt && new Date() > new Date(status.trialEndsAt)) {
         res.status(403).json({ error: 'Trial expired', errorCode: 'TRIAL_EXPIRED' });
         return;
       }

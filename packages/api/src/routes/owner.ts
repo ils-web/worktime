@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from '@timetracker/db';
 import { calculateClientBilling, DEFAULT_COMPANY_POSITIONS, normalizePositionsList } from '@timetracker/shared';
-import { authRequired, requireRole } from '../middleware/auth';
+import { authRequired, requireRole, invalidateClientAuthCache } from '../middleware/auth';
 import { IsraeliInvoiceService } from '../services/israeliInvoiceService';
 
 export const ownerRouter = Router();
@@ -116,6 +116,7 @@ ownerRouter.post('/clients/:id/toggle', async (req: Request, res: Response) => {
       where: { id },
       data: { isActive: !client.isActive },
     });
+    invalidateClientAuthCache(id);
 
     res.json({ success: true, isActive: updated.isActive });
   } catch (err) {
@@ -168,6 +169,7 @@ ownerRouter.post('/clients/:id/tariff', async (req: Request, res: Response) => {
         ...(trialEndsAt !== undefined ? { trialEndsAt: trialEndsAt ? new Date(trialEndsAt) : null } : {}),
       },
     });
+    invalidateClientAuthCache(id);
 
     res.json({ success: true, client: updated });
   } catch (err) {

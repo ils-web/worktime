@@ -1,12 +1,79 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { MarketingPage } from './routes/marketing/MarketingPage';
-import { PresentationPage } from './routes/marketing/PresentationPage';
-import { LoginPage } from './routes/auth/LoginPage';
-import { OwnerDashboard } from './routes/owner/OwnerDashboard';
-import { ClientDashboard } from './routes/client/ClientDashboard';
-import { WorkerAppPage } from './routes/worker/WorkerAppPage';
-import { Smartphone, ArrowRight, QrCode, Home, Lock } from 'lucide-react';
+import { Smartphone, ArrowRight, QrCode, Home, Lock, Loader2, AlertTriangle, RefreshCw } from 'lucide-react';
+
+const MarketingPage = lazy(() =>
+  import('./routes/marketing/MarketingPage').then((m) => ({ default: m.MarketingPage }))
+);
+const PresentationPage = lazy(() =>
+  import('./routes/marketing/PresentationPage').then((m) => ({ default: m.PresentationPage }))
+);
+const LoginPage = lazy(() =>
+  import('./routes/auth/LoginPage').then((m) => ({ default: m.LoginPage }))
+);
+const OwnerDashboard = lazy(() =>
+  import('./routes/owner/OwnerDashboard').then((m) => ({ default: m.OwnerDashboard }))
+);
+const ClientDashboard = lazy(() =>
+  import('./routes/client/ClientDashboard').then((m) => ({ default: m.ClientDashboard }))
+);
+const WorkerAppPage = lazy(() =>
+  import('./routes/worker/WorkerAppPage').then((m) => ({ default: m.WorkerAppPage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
+      <div className="flex flex-col items-center gap-3">
+        <Loader2 className="w-8 h-8 text-emerald-400 animate-spin" />
+        <span className="text-xs font-semibold text-slate-400">WorkTime...</span>
+      </div>
+    </div>
+  );
+}
+
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected application error' };
+  }
+
+  componentDidCatch(error: Error) {
+    console.error('[AppErrorBoundary]', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-slate-900 border border-rose-500/30 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 mx-auto flex items-center justify-center text-rose-400">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h2 className="text-lg font-bold">Произошла ошибка интерфейса</h2>
+            <p className="text-xs text-slate-400 break-words">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 transition"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span>Обновить страницу</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 function StandaloneWorkerEntry() {
   const [empIdInput, setEmpIdInput] = useState('');
@@ -162,18 +229,22 @@ function RootRedirect() {
 
 export function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<RootRedirect />} />
-        <Route path="/presentation" element={<PresentationPage />} />
-        <Route path="/worker" element={<StandaloneWorkerEntry />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/owner/*" element={<OwnerDashboard />} />
-        <Route path="/app/*" element={<ClientDashboard />} />
-        <Route path="/w/:empId" element={<WorkerAppPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </BrowserRouter>
+    <AppErrorBoundary>
+      <BrowserRouter>
+        <Suspense fallback={<RouteLoadingFallback />}>
+          <Routes>
+            <Route path="/" element={<RootRedirect />} />
+            <Route path="/presentation" element={<PresentationPage />} />
+            <Route path="/worker" element={<StandaloneWorkerEntry />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/owner/*" element={<OwnerDashboard />} />
+            <Route path="/app/*" element={<ClientDashboard />} />
+            <Route path="/w/:empId" element={<WorkerAppPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </BrowserRouter>
+    </AppErrorBoundary>
   );
 }
 

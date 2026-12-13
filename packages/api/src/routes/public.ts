@@ -12,6 +12,7 @@ import {
   jerusalemDateTimeToDate,
 } from '@timetracker/shared';
 import { signSessionToken } from '../middleware/auth';
+import { rateLimiter } from '../middleware/rateLimit';
 import { computeClientReportRows } from './client';
 import {
   aggregateMonthlyPayroll,
@@ -32,7 +33,7 @@ const contactSchema = z.object({
 /**
  * Public landing lead form
  */
-publicRouter.post('/contact', async (req: Request, res: Response) => {
+publicRouter.post('/contact', rateLimiter({ max: 10, windowMs: 60_000 }), async (req: Request, res: Response) => {
   try {
     const data = contactSchema.parse(req.body);
 
@@ -67,7 +68,7 @@ const registerSchema = z.object({
 /**
  * Self-registration for new Client (starts 14-day trial)
  */
-publicRouter.post('/register', async (req: Request, res: Response) => {
+publicRouter.post('/register', rateLimiter({ max: 10, windowMs: 60_000 }), async (req: Request, res: Response) => {
   try {
     const data = registerSchema.parse(req.body);
 
@@ -139,7 +140,7 @@ publicRouter.post('/register', async (req: Request, res: Response) => {
  * External ERP / Payroll API v1 (Priority, Rivhit, Hilan, Michpal, Make/Zapier)
  * GET /api/public/v1/payroll?apiKey=...&month=YYYY-MM&system=api|priority|michpal|...
  */
-publicRouter.get('/v1/payroll', async (req: Request, res: Response) => {
+publicRouter.get('/v1/payroll', rateLimiter({ max: 30, windowMs: 60_000 }), async (req: Request, res: Response) => {
   try {
     const apiKey =
       (req.query['apiKey'] as string) ||
@@ -152,6 +153,7 @@ publicRouter.get('/v1/payroll', async (req: Request, res: Response) => {
     }
 
     const clients = await prisma.client.findMany({
+      where: { isActive: true },
       select: { id: true, name: true, taxId: true, defaultShifts: true },
     });
 

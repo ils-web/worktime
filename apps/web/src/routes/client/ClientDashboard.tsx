@@ -43,10 +43,17 @@ export function ClientDashboard() {
   >('dashboard');
 
   const { user, checkAuth, logout } = useAuthStore();
+  const [trialExpired, setTrialExpired] = useState(false);
 
   useEffect(() => {
     checkAuth();
   }, [checkAuth]);
+
+  useEffect(() => {
+    const onTrialExpired = () => setTrialExpired(true);
+    window.addEventListener('trial-expired', onTrialExpired);
+    return () => window.removeEventListener('trial-expired', onTrialExpired);
+  }, []);
 
   const isForeman = user?.role === 'foreman';
 
@@ -147,6 +154,32 @@ export function ClientDashboard() {
 
       {/* Main Container */}
       <div className="flex-1 w-full max-w-[1750px] mx-auto p-3 sm:p-5 lg:p-6 flex flex-col gap-6">
+        {trialExpired && (
+          <div className="bg-amber-950/60 border border-amber-500/40 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="text-sm text-amber-200">
+              <strong className="text-amber-300">
+                {i18n.language === 'he'
+                  ? 'תקופת הניסיון הסתיימה'
+                  : i18n.language === 'en'
+                    ? 'Trial period expired'
+                    : 'Пробный период завершён'}
+              </strong>{' '}
+              —{' '}
+              {i18n.language === 'he'
+                ? 'אנא צרו קשר עם מנהל המערכת להמשך שימוש.'
+                : i18n.language === 'en'
+                  ? 'Please contact support to activate your subscription.'
+                  : 'Свяжитесь с администратором для активации подписки.'}
+            </div>
+            <button
+              type="button"
+              onClick={() => logout()}
+              className="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold rounded-xl text-xs transition shrink-0"
+            >
+              {t('admin.logout')}
+            </button>
+          </div>
+        )}
         {/* Navigation Tabs */}
         <div className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto">
           {navItems.map((item) => {
