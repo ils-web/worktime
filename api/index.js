@@ -102590,8 +102590,8 @@ var workerLogSchema = external_exports.object({
   lat: external_exports.number().optional().nullable(),
   lng: external_exports.number().optional().nullable(),
   dateTime: external_exports.string().or(external_exports.date()).optional(),
-  note: external_exports.string().optional(),
-  expense: external_exports.number().optional()
+  note: external_exports.string().optional().nullable(),
+  expense: external_exports.number().optional().nullable()
 });
 workerRouter.post("/log", async (req, res) => {
   try {
@@ -102862,6 +102862,17 @@ workerRouter.post("/sync", async (req, res) => {
     const createdLogs = [];
     for (const logData of sortedLogs) {
       const logDateTime = logData.dateTime ? new Date(logData.dateTime) : /* @__PURE__ */ new Date();
+      const existingSame = await prisma.timeLog.findFirst({
+        where: {
+          empId: employee.empId,
+          action: logData.action,
+          dateTime: logDateTime
+        }
+      });
+      if (existingSame) {
+        createdLogs.push(existingSame);
+        continue;
+      }
       const log = await prisma.timeLog.create({
         data: {
           empId: employee.empId,

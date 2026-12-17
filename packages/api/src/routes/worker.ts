@@ -664,8 +664,8 @@ const workerLogSchema = z.object({
   lat: z.number().optional().nullable(),
   lng: z.number().optional().nullable(),
   dateTime: z.string().or(z.date()).optional(),
-  note: z.string().optional(),
-  expense: z.number().optional(),
+  note: z.string().optional().nullable(),
+  expense: z.number().optional().nullable(),
 });
 
 /**
@@ -1046,6 +1046,19 @@ workerRouter.post('/sync', async (req: Request, res: Response) => {
     const createdLogs = [];
     for (const logData of sortedLogs) {
       const logDateTime = logData.dateTime ? new Date(logData.dateTime) : new Date();
+
+      // Idempotency guard: skip if an identical log timestamp+action was already synced
+      const existingSame = await prisma.timeLog.findFirst({
+        where: {
+          empId: employee.empId,
+          action: logData.action,
+          dateTime: logDateTime,
+        },
+      });
+      if (existingSame) {
+        createdLogs.push(existingSame);
+        continue;
+      }
 
       const log = await prisma.timeLog.create({
         data: {

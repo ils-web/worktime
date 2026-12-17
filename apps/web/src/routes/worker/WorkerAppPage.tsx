@@ -558,7 +558,7 @@ export function WorkerAppPage() {
     setProfileError(null);
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 4500);
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
 
     try {
       const res = await api.get<{
@@ -578,8 +578,10 @@ export function WorkerAppPage() {
         setHasPrivacyConsent(true);
       }
 
-      // Only overwrite local shift status if there are no unsynced offline logs waiting to flush
+      // Only overwrite local shift status if there are no unsynced offline logs waiting to flush.
+      // If there ARE unsynced logs and we just confirmed server connectivity, flush them right away!
       const pendingCnt = await getPendingCount(empId);
+      setPendingQueueCount(pendingCnt);
       if (pendingCnt === 0) {
         setStatus(res.status);
         saveCachedStatus(empId, res.status);
@@ -591,6 +593,8 @@ export function WorkerAppPage() {
           setAutoCloseReason('SCHEDULE');
           setShowAutoCloseAlert(true);
         }
+      } else {
+        void triggerSync(empId);
       }
     } catch (err: any) {
       // If we already have a cached profile locally (e.g. underground parking lot), keep working seamlessly!
@@ -681,8 +685,11 @@ export function WorkerAppPage() {
   }, [empId]);
 
   // 4. Offline Queue Sync function
+  const isSyncingRef = useRef(false);
   const triggerSync = async (targetEmpId: string) => {
-    if (!navigator.onLine || isSyncing) return;
+    if (isSyncingRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    isSyncingRef.current = true;
     setIsSyncing(true);
     try {
       // Flush any pending offline privacy consent first
@@ -706,31 +713,54 @@ export function WorkerAppPage() {
               logs: logs.map((l) => ({
                 empId: l.empId,
                 action: l.action,
-                lat: l.lat,
-                lng: l.lng,
+                lat: l.lat ?? null,
+                lng: l.lng ?? null,
                 dateTime: l.dateTime,
-                note: l.note,
-                expense: l.expense,
+                ...(l.note ? { note: l.note } : {}),
+                ...(typeof l.expense === 'number' ? { expense: l.expense } : {}),
               })),
             }
           );
+          if (syncRes.success) {
+            setIsOnline(true);
+          }
           return syncRes.success;
         } catch (e) {
           return false;
         }
       });
 
-      if (res.success && res.count > 0) {
-        setOfflineNotice(t('worker.syncSuccess'));
-        setTimeout(() => setOfflineNotice(null), 4000);
-        fetchProfile();
+      if (res.success) {
+        setIsOnline(true);
+        if (res.count > 0) {
+          setOfflineNotice(t('worker.syncSuccess'));
+          setTimeout(() => setOfflineNotice(null), 4000);
+          fetchProfile();
+        }
       }
     } catch (e) {
       // Sync failed
     } finally {
+      isSyncingRef.current = false;
       setIsSyncing(false);
     }
   };
+
+  // Automatic background reconnect & offline queue sync every 10s when offline or pending logs exist
+  useEffect(() => {
+    if (!empId || (isOnline && pendingQueueCount === 0)) return;
+
+    const retryInterval = setInterval(() => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (pendingQueueCount > 0) {
+        void triggerSync(empId);
+      } else if (!isOnline) {
+        void fetchProfile();
+      }
+    }, 10000);
+
+    return () => clearInterval(retryInterval);
+  }, [empId, isOnline, pendingQueueCount, fetchProfile]);
 
   // 5. GPS Location Check
 
@@ -997,7 +1027,7 @@ export function WorkerAppPage() {
     const fallbackH = Math.floor(elapsedSeconds / 3600);
     const fallbackM = Math.floor((elapsedSeconds % 3600) / 60);
 
-    if (!isOnline) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
       // Offline: Enqueue to IndexedDB
       await enqueueOfflineLog({
         empId,
@@ -1048,9 +1078,9 @@ export function WorkerAppPage() {
       return;
     }
 
-    // Online: Send direct API request (with 5s timeout for dead-zone underground signal)
+    // Online: Send direct API request (9s timeout covers Neon/Vercel cold starts while falling back cleanly in dead zones)
     const logController = new AbortController();
-    const logTimeoutId = setTimeout(() => logController.abort(), 5000);
+    const logTimeoutId = setTimeout(() => logController.abort(), 9000);
     try {
       const res = await api.post<{
         success: boolean;
@@ -1071,6 +1101,7 @@ export function WorkerAppPage() {
       );
 
       if (res.success) {
+        setIsOnline(true);
         setStatus((prev) => {
           const nextOnlineStatus = buildNextWorkerStatus(prev, {
             action,
@@ -1323,6 +1354,9 @@ export function WorkerAppPage() {
         const now = Date.now();
         if (now - lastVisibilityResumeRef.current < 4000) return;
         lastVisibilityResumeRef.current = now;
+        if (empId && pendingQueueCount > 0) {
+          void triggerSync(empId);
+        }
         fetchProfile();
         refreshLocation();
       }
@@ -1333,7 +1367,7 @@ export function WorkerAppPage() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('focus', handleVisibilityChange);
     };
-  }, [fetchProfile, refreshLocation]);
+  }, [empId, pendingQueueCount, fetchProfile, refreshLocation]);
 
   // Periodic active polling for strict GPS / multi-site transit workers
   useEffect(() => {
@@ -1495,24 +1529,35 @@ export function WorkerAppPage() {
         {/* Status badges row */}
         <div className="flex items-center justify-between text-xs pt-1">
           <div className="flex items-center gap-2">
-            {/* Online / Offline status */}
-            <span
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium border ${
+            {/* Online / Offline status (tapping offline badge retries connection & sync) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!isOnline && empId) {
+                  if (pendingQueueCount > 0) {
+                    void triggerSync(empId);
+                  } else {
+                    void fetchProfile();
+                  }
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium border transition ${
                 isOnline
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                  : 'bg-amber-500/10 text-amber-400 border-amber-500/20'
+                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20 cursor-default'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25 cursor-pointer'
               }`}
             >
               {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
               {isOnline ? t('worker.online') : t('worker.offline')}
-            </span>
+            </button>
 
-            {/* Pending queue badge */}
+            {/* Pending queue badge (always clickable when not actively syncing so user is never deadlocked) */}
             {pendingQueueCount > 0 && (
               <button
+                type="button"
                 onClick={() => empId && triggerSync(empId)}
-                disabled={!isOnline || isSyncing}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30 transition"
+                disabled={isSyncing}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/30 transition disabled:opacity-50"
               >
                 <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
                 {t('worker.syncQueue', { count: pendingQueueCount })}
